@@ -37,11 +37,11 @@ Spotify or Anthropic.
 ## Install
 
 ```bash
-claude plugin marketplace add mikylab/claude-code-wrapped
+claude plugin marketplace add mikylab/claude-wrapped
 claude plugin install wrapped@mikylab
 ```
 
-or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-code-wrapped`. Then type `/wrapped`
+or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wrapped`. Then type `/wrapped`
 (`/wrapped:wrapped` also works if another command already uses the name).
 
 Requirements: Python 3.11+ and git. For the PDF and video (optional): `pip install playwright && playwright install
