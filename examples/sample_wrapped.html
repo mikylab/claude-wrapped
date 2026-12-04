@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jordan Lee Wrapped</title>
+<style>
+:root {
+  --primary: #E2622E; --accent: #5B3DF5; --ink: #1B1614; --paper: #F6EDE0;
+  --stage: #0F0C0B; --chrome: #F6EDE0;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif;
+}
+/* Wrapped story deck. Brand colours arrive as --primary/--accent/--ink/--paper and per-field --bg/--fg/--pop. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--stage);
+  color: var(--paper);
+  font-family: var(--font-body);
+  overflow: hidden;
+  --h: min(calc(100dvh - 4.5rem), 820px);
+  --w: min(100vw, calc(var(--h) * 0.5625));
+}
+
+/* ---------- deck ---------- */
+.deck {
+  display: flex;
+  gap: 1.25rem;
+  height: 100dvh;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding-inline: calc(50vw - var(--w) / 2);
+  padding-bottom: 3rem;
+  scrollbar-width: none;
+}
+.deck::-webkit-scrollbar { display: none; }
+
+.card {
+  flex: 0 0 auto;
+  width: var(--w);
+  height: calc(var(--w) / 0.5625);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: clamp(0px, calc((100vw - var(--w)) * 99), 28px); /* square on phones, rounded when framed */
+  opacity: .35;
+  transition: opacity .3s;
+}
+.card.is-active { opacity: 1; }
+.card-body {
+  position: absolute;
+  inset: 0;
+  padding: 13cqw 8cqw 9cqw;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- type ---------- */
+.card :is(h1, h2, p, ol, ul) { margin: 0; padding: 0; }
+.display, .mega, .poster, .rank-name, .band-name, .stat b, .track-n {
+  font-family: var(--font-display);
+  font-stretch: 75%;
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.01em;
+}
+.say { font-size: 7.4cqw; font-weight: 650; line-height: 1.1; text-wrap: balance; }
+/* small print reads like a terminal: this is a tool for people who live in one */
+.fine {
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 3.05cqw; line-height: 1.45; opacity: .85; max-width: 40ch; text-wrap: pretty;
+}
+.pop { color: var(--pop); }
+.push { margin-top: auto !important; }
+
+.poster { font-size: calc(var(--size) * 1cqw); text-transform: uppercase; overflow-wrap: anywhere; }
+.mega {
+  font-size: calc(var(--size) * 1cqw);
+  color: var(--pop);
+  margin: 2cqw -3cqw 1cqw -1.5cqw !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.display { font-size: calc(var(--size, 20) * 1cqw); text-transform: uppercase; overflow-wrap: anywhere; }
+
+/* ---------- ranked list (top projects) ---------- */
+.ranks { list-style: none; display: flex; flex-direction: column; gap: 4.5cqw; margin-top: 8cqw !important;
+  flex: 1; max-height: 112cqw; justify-content: space-between; }
+.ranks li { display: grid; grid-template-columns: 9cqw 1fr auto; align-items: baseline; column-gap: 2cqw; }
+.rank-no { font-size: 4.2cqw; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+.rank-name { font-size: 10.5cqw; overflow-wrap: anywhere; text-transform: uppercase; }
+.ranks li:first-child .rank-name { font-size: 15cqw; color: var(--pop); }
+.rank-count { font-size: 4.6cqw; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rank-bar { grid-column: 2 / -1; height: 3.2cqw; margin-top: 2cqw; min-width: 1.2cqw; background: var(--pop); width: calc(var(--share) * 100%); }
+
+/* ---------- genres: full-bleed bands sized by share ---------- */
+.card.bands .card-body { padding: 0; }
+.bands-head { padding: 13cqw 8cqw 6cqw; background: var(--bg); color: var(--fg); }
+.band-stack { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.band {
+  flex: var(--grow) 1 0;
+  min-height: 12.5cqw;
+  background: var(--bg);
+  color: var(--fg);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 3cqw;
+  padding: 2.5cqw 8cqw;
+}
+.band-name { font-size: 9cqw; text-transform: uppercase; }
+.band:first-child .band-name { font-size: 15cqw; }
+.band-share { font-size: 5cqw; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+/* one-line names: sized in the markup, then shrunk by script if the font runs wide */
+.fit { display: block; white-space: nowrap; overflow: hidden; min-width: 0; line-height: 1; }
+
+/* ---------- the year as a block matrix: a column per month, a block per day ---------- */
+.matrix { flex: 1; min-height: 0; display: flex; gap: 1.1cqw; margin-top: 6cqw; }
+.matrix div { flex: 1; display: grid; grid-template-rows: repeat(31, 1fr) auto; gap: .45cqw; }
+.matrix i { display: block; background: currentColor; opacity: .13; border-radius: .3cqw; }
+.matrix .x { opacity: 0; }
+.matrix .l1 { opacity: .38; }
+.matrix .l2 { opacity: .62; }
+.matrix .l3 { opacity: .85; }
+.matrix .l4 { opacity: 1; background: var(--pop); }
+.matrix span { font-size: 2.6cqw; font-weight: 650; text-align: center; padding-top: 1cqw; }
+
+/* ---------- a hundred blocks: each one percent ---------- */
+.hundred { display: grid; grid-template-columns: repeat(10, 1fr); gap: 1.3cqw; margin-top: 8cqw; }
+.hundred i { display: block; aspect-ratio: 1; background: currentColor; opacity: .16; border-radius: .6cqw; }
+.hundred .on { background: var(--pop); opacity: 1; }
+
+/* ---------- month bars ---------- */
+.months { display: flex; align-items: flex-end; gap: 1.4cqw; flex: 1; min-height: 30cqw; max-height: 78cqw; margin-top: 8cqw; }
+.months.hours { gap: .8cqw; max-height: none; }
+.months.hours span { min-height: 3.4cqw; white-space: nowrap; }
+.tracks.also { flex: 0 1 auto; gap: 2.6cqw; margin-top: 3cqw !important; }
+.months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1.2cqw; height: 100%; }
+.months i { display: block; width: 100%; height: max(calc(var(--v) * 100%), .6cqw); background: currentColor; opacity: .3; }
+.months .peak i { background: var(--pop); opacity: 1; }
+.months span { font-size: 2.6cqw; font-weight: 650; }
+
+/* ---------- tracklist ---------- */
+.tracks { list-style: none; margin-top: 6cqw !important; display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
+.tracks.also li { grid-template-columns: 1fr auto; }
+.tracks li { display: grid; grid-template-columns: 7cqw 1fr auto; align-items: baseline; column-gap: 2cqw; font-size: 4.6cqw; font-weight: 650; border-bottom: .35cqw solid color-mix(in srgb, currentColor 22%, transparent); padding-bottom: 1.1cqw; }
+.track-n { font-size: 4.6cqw; opacity: .7; font-variant-numeric: tabular-nums; }
+.tracks .peak { color: var(--pop); }
+.track-len { font-variant-numeric: tabular-nums; }
+
+/* ---------- before → after ---------- */
+.shift { display: grid; gap: 3cqw; margin-top: 8cqw; }
+.shift .from { font-size: 9cqw; opacity: .6; text-decoration: line-through; text-decoration-thickness: .6cqw; }
+.shift .to { font-size: 21cqw; color: var(--pop); }
+
+/* ---------- quote ---------- */
+.quote { font-size: 6.2cqw; font-weight: 650; line-height: 1.2; text-wrap: balance; border-left: 1.2cqw solid var(--pop); padding-left: 4cqw; margin-top: 7cqw !important; }
+
+/* ---------- summary grid ---------- */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6cqw 5cqw; margin-top: 8cqw; }
+.stat b { display: block; font-size: 17cqw; color: var(--pop); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 3.8cqw; font-weight: 650; }
+.stat.wide { grid-column: 1 / -1; }
+.stat.wide b { font-size: 13cqw; text-transform: uppercase; }
+
+/* ---------- chrome: progress + buttons ---------- */
+.progress {
+  position: fixed;
+  top: calc((100dvh - 3rem - var(--w) / 0.5625) / 2 + .7rem);
+  left: 50%;
+  translate: -50% 0;
+  width: calc(var(--w) - 1.6rem);
+  display: flex;
+  gap: 4px;
+  z-index: 3;
+}
+.progress button {
+  flex: 1; height: 16px; padding: 6px 0; border: 0; background: none; cursor: pointer;
+}
+.progress button::before {
+  content: ""; display: block; height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--chrome) 30%, transparent);
+  transition: background .25s;
+}
+.progress button.done::before, .progress button[aria-current="true"]::before { background: var(--chrome); }
+.progress button:focus-visible, .nav button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.nav {
+  position: fixed; bottom: .6rem; left: 50%; translate: -50% 0;
+  width: var(--w); display: flex; justify-content: space-between; align-items: center;
+  padding-inline: .8rem; z-index: 3;
+  font-size: .9rem; color: var(--paper);
+}
+.nav button {
+  font: inherit; font-weight: 700; color: var(--paper);
+  background: color-mix(in srgb, var(--paper) 12%, transparent);
+  border: 0; border-radius: 999px; padding: .55rem 1.1rem; cursor: pointer; min-width: 5.2rem;
+}
+.nav button:disabled { opacity: .3; cursor: default; }
+.nav output { font-variant-numeric: tabular-nums; opacity: .75; }
+
+/* one moment per card: its contents step in when it becomes the active card */
+@keyframes step-in { from { opacity: 0; translate: 0 5cqw; } }
+.card.is-active .card-body > * { animation: step-in .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+.card.is-active .card-body > :nth-child(2) { animation-delay: .08s; }
+.card.is-active .card-body > :nth-child(3) { animation-delay: .16s; }
+.card.is-active .card-body > :nth-child(n+4) { animation-delay: .24s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card.is-active .card-body > * { animation: none; }
+  .deck { scroll-behavior: auto; }
+  .card, .progress button::before { transition: none; }
+}
+@media print {
+  body { overflow: visible; }
+  .deck { display: block; height: auto; padding: 0; }
+  .card { opacity: 1; break-after: page; margin: 0 auto; }
+  .progress, .nav { display: none; }
+}
+
+</style>
+</head>
+<body>
+<nav class="progress" aria-label="Cards"><button type="button" aria-label="Go to card 1: Intro"></button><button type="button" aria-label="Go to card 2: Total commits"></button><button type="button" aria-label="Go to card 3: Top projects"></button><button type="button" aria-label="Go to card 4: Top genres"></button><button type="button" aria-label="Go to card 5: Busiest month"></button><button type="button" aria-label="Go to card 6: Glow-up"></button><button type="button" aria-label="Go to card 7: Testing"></button><button type="button" aria-label="Go to card 8: You and Claude"></button><button type="button" aria-label="Go to card 9: Top collaborator"></button><button type="button" aria-label="Go to card 10: Biggest hit"></button><button type="button" aria-label="Go to card 11: Tracklist"></button><button type="button" aria-label="Go to card 12: Persona"></button><button type="button" aria-label="Go to card 13: Summary"></button></nav>
+<main class="deck" tabindex="0" aria-label="Wrapped story, 13 cards">
+<section class="card" data-card="intro" aria-label="Intro" style="--bg:#E2622E;--fg:#1B1614;--pop:#F6EDE0;--chrome-on:#1B1614"><div class="card-body"><h1 class="poster pop" style="--size:25.0">Jordan<br>Lee</h1>
+<p class="say push">Wrapped</p><p class="mega" style="--size:42.5">2026</p>
+<p class="fine" style="margin-top:3cqw">Data Engineer, Analytics. A year of work, counted from git.</p></div></section><section class="card" data-card="total" aria-label="Total commits" style="--bg:#5B3DF5;--fg:#F6EDE0;--pop:#1B1614;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">You made</p>
+<p class="mega" style="--size:50.0">11</p>
+<p class="say">commits this year.</p>
+<div class="matrix" aria-hidden="true"><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>J</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="x"></i><i class="x"></i><i class="x"></i><span>F</span></div><div><i class="l0"></i><i class="l0"></i><i class="l4"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>M</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="x"></i><span>A</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>M</span></div><div><i class="l2"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="x"></i><span>J</span></div><div><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>J</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>A</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="x"></i><span>S</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>O</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l2"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="x"></i><span>N</span></div><div><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><i class="l0"></i><span>D</span></div></div>
+<p class="fine" style="margin-top:4cqw">Each column is a month, each block a day; brighter means more commits.
+Jan 1, 2026 to Dec 31, 2026.
+Counted across 2 repos,
+9 active days.
+Only commits you authored are counted.</p></div></section><section class="card" data-card="projects" aria-label="Top projects" style="--bg:#1B1614;--fg:#F6EDE0;--pop:#E2622E;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">Your most played projects</p>
+<ol class="ranks"><li><span class="rank-no" data-ordinal>1</span>
+<span class="rank-name fit" style="font-size:8.0cqw">transit-pipeline</span>
+<span class="rank-count">9</span>
+<span class="rank-bar" style="--share:1.000"></span></li><li><span class="rank-no" data-ordinal>2</span>
+<span class="rank-name fit" style="font-size:10.5cqw">dashboards</span>
+<span class="rank-count">2</span>
+<span class="rank-bar" style="--share:0.222"></span></li></ol>
+<p class="fine push">Ranked by commits you authored.</p></div></section><section class="card bands" data-card="genres" aria-label="Top genres" style="--bg:#F6EDE0;--fg:#1B1614;--pop:#5B3DF5;--chrome-on:#1B1614"><div class="card-body"><div class="bands-head"><p class="say">Your top genres</p>
+<p class="fine" style="margin-top:2cqw">Share of your commits, by the kind of file each one mostly touched.</p></div>
+<div class="band-stack"><div class="band" style="--grow:3;--bg:#E2622E;--fg:#1B1614">
+<span class="band-name">Python</span>
+<span class="band-share">27%</span></div><div class="band" style="--grow:3;--bg:#5B3DF5;--fg:#F6EDE0">
+<span class="band-name">SQL &amp; Data</span>
+<span class="band-share">27%</span></div><div class="band" style="--grow:2;--bg:#1B1614;--fg:#F6EDE0">
+<span class="band-name">Docs</span>
+<span class="band-share">18%</span></div><div class="band" style="--grow:2;--bg:#E2622E;--fg:#1B1614">
+<span class="band-name">Web &amp; UI</span>
+<span class="band-share">18%</span></div><div class="band" style="--grow:1;--bg:#5B3DF5;--fg:#F6EDE0">
+<span class="band-name">Tests</span>
+<span class="band-share">9%</span></div></div></div></section><section class="card" data-card="busiest_month" aria-label="Busiest month" style="--bg:#F6EDE0;--fg:#1B1614;--pop:#5B3DF5;--chrome-on:#1B1614"><div class="card-body"><p class="say">Your loudest month was</p>
+<h2 class="display pop" style="--size:30.0;margin-top:3cqw">March</h2>
+<p class="say" style="margin-top:3cqw">5 commits.</p>
+<div class="months" aria-hidden="true"><div class=""><i style="--v:0.200"></i><span>J</span></div><div class=""><i style="--v:0.000"></i><span>F</span></div><div class="peak"><i style="--v:1.000"></i><span>M</span></div><div class=""><i style="--v:0.000"></i><span>A</span></div><div class=""><i style="--v:0.000"></i><span>M</span></div><div class=""><i style="--v:0.600"></i><span>J</span></div><div class=""><i style="--v:0.200"></i><span>J</span></div><div class=""><i style="--v:0.000"></i><span>A</span></div><div class=""><i style="--v:0.000"></i><span>S</span></div><div class=""><i style="--v:0.000"></i><span>O</span></div><div class=""><i style="--v:0.200"></i><span>N</span></div><div class=""><i style="--v:0.000"></i><span>D</span></div></div>
+<p class="fine push">Busiest single day: Mar 3,
+with 3 commits.
+Longest streak: 2 days in a row.</p></div></section><section class="card" data-card="glow_up" aria-label="Glow-up" style="--bg:#E2622E;--fg:#1B1614;--pop:#F6EDE0;--chrome-on:#1B1614"><div class="card-body"><p class="say">Your glow-up</p>
+<p class="fine" style="margin-top:2cqw">Nightly ridership load time</p>
+<div class="shift"><span class="display from">40 min</span>
+<span class="display to" style="font-size:24.0cqw">6 min</span></div>
+<p class="fine push">In your own words, not measured from git.</p></div></section><section class="card" data-card="quality" aria-label="Testing" style="--bg:#5B3DF5;--fg:#F6EDE0;--pop:#1B1614;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">You kept the safety net up</p>
+<div class="hundred" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i></div>
+<p class="say" style="margin-top:6cqw"><span class="pop">18%</span> of your commits touched tests.</p>
+<p class="fine push">2 commits changed a test file.
+Each block is one percent of your commits this year.</p></div></section><section class="card" data-card="claude" aria-label="You and Claude" style="--bg:#1B1614;--fg:#F6EDE0;--pop:#E2622E;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">You and Claude</p>
+<p class="mega" style="--size:58.0">3</p>
+<p class="say">Claude Code sessions
+on 3 days.</p>
+<p class="fine push">Most used tool: Bash, 6 times.<br>1 commit co-written with Claude.<br>Busiest around 9 am.<br>390 tokens written back to you.<br>Counted from session metadata only. No conversation text was read.</p></div></section><section class="card" data-card="collaborator" aria-label="Top collaborator" style="--bg:#F6EDE0;--fg:#1B1614;--pop:#5B3DF5;--chrome-on:#1B1614"><div class="card-body"><p class="say">Your top collaborator</p>
+<h2 class="display pop" style="--size:25.0;margin-top:5cqw">Sam<br>Okafor</h2>
+<p class="say" style="margin-top:14cqw;font-size:5.4cqw">Also in the room</p><ul class="tracks also"><li><span>Riley Park</span><span class="track-len">1</span></li></ul>
+<p class="fine push">3 commits in the repos you worked in,
+including any you co-authored. Their work is counted separately from yours.</p></div></section><section class="card" data-card="biggest_hit" aria-label="Biggest hit" style="--bg:#5B3DF5;--fg:#F6EDE0;--pop:#1B1614;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">Your biggest hit</p>
+<h2 class="display pop" style="--size:16.7;margin-top:5cqw">Ridership dashboard</h2>
+<p class="say push" style="font-size:5.4cqw">Launched in March and now used by the planning team every week.</p>
+<p class="fine" style="margin-top:3cqw">In your own words.</p></div></section><section class="card" data-card="tracklist" aria-label="Tracklist" style="--bg:#E2622E;--fg:#1B1614;--pop:#F6EDE0;--chrome-on:#1B1614"><div class="card-body"><p class="say">The tracklist</p>
+<p class="fine" style="margin-top:2cqw">Your commits, month by month.</p>
+<ol class="tracks"><li class=""><span class="track-n" data-ordinal>1</span>
+<span>January</span>
+<span class="track-len">1</span></li><li class=""><span class="track-n" data-ordinal>2</span>
+<span>February</span>
+<span class="track-len">0</span></li><li class="peak"><span class="track-n" data-ordinal>3</span>
+<span>March</span>
+<span class="track-len">5</span></li><li class=""><span class="track-n" data-ordinal>4</span>
+<span>April</span>
+<span class="track-len">0</span></li><li class=""><span class="track-n" data-ordinal>5</span>
+<span>May</span>
+<span class="track-len">0</span></li><li class=""><span class="track-n" data-ordinal>6</span>
+<span>June</span>
+<span class="track-len">3</span></li><li class=""><span class="track-n" data-ordinal>7</span>
+<span>July</span>
+<span class="track-len">1</span></li><li class=""><span class="track-n" data-ordinal>8</span>
+<span>August</span>
+<span class="track-len">0</span></li><li class=""><span class="track-n" data-ordinal>9</span>
+<span>September</span>
+<span class="track-len">0</span></li><li class=""><span class="track-n" data-ordinal>10</span>
+<span>October</span>
+<span class="track-len">0</span></li><li class=""><span class="track-n" data-ordinal>11</span>
+<span>November</span>
+<span class="track-len">1</span></li><li class=""><span class="track-n" data-ordinal>12</span>
+<span>December</span>
+<span class="track-len">0</span></li></ol></div></section><section class="card" data-card="persona" aria-label="Persona" style="--bg:#1B1614;--fg:#F6EDE0;--pop:#E2622E;--chrome-on:#F6EDE0"><div class="card-body"><p class="say">Your data persona</p>
+<h2 class="display pop" style="--size:18.8;margin-top:5cqw">Morning<br>Pipeline<br>Builder</h2>
+<p class="quote">&ldquo;Use SQL models over notebooks&rdquo;</p>
+<div class="months hours" aria-hidden="true"><div class=""><i style="--v:0.000"></i><span data-ordinal>12a</span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal>6a</span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class="peak"><i style="--v:1.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.500"></i><span data-ordinal></span></div><div class=""><i style="--v:0.250"></i><span data-ordinal></span></div><div class=""><i style="--v:0.250"></i><span data-ordinal>12p</span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.500"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.250"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal>6p</span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div><div class=""><i style="--v:0.000"></i><span data-ordinal></span></div></div>
+<p class="fine" style="margin-top:4cqw">Your day, hour by hour. Most of your commits land around 9 am,
+and 27% of them are mostly Python.
+The quote is a principle you gave.</p></div></section><section class="card" data-card="summary" aria-label="Summary" style="--bg:#F6EDE0;--fg:#1B1614;--pop:#5B3DF5;--chrome-on:#1B1614"><div class="card-body"><p class="say">Jordan Lee, wrapped</p>
+<div class="stats"><div class="stat wide"><b class="fit" style="font-size:10.8cqw">transit-pipeline</b><span>most played project</span></div><div class="stat"><b>11</b><span>commits</span></div><div class="stat"><b>2</b><span>repos</span></div><div class="stat"><b>9</b><span>active days</span></div><div class="stat"><b>2</b><span>day streak</span></div><div class="stat"><b>3</b><span>Claude Code sessions</span></div><div class="stat"><b>2</b><span>commits touching tests</span></div><div class="stat"><b>1</b><span>commits co-written with Claude</span></div></div>
+<p class="fine push">2026. Your commits only.</p></div></section>
+</main>
+<div class="nav"><button type="button">Back</button><output aria-live="polite"></output><button type="button">Next</button></div>
+<script type="application/json" id="wrapped-claims">[{"card": "intro", "source": "facts", "path": "person.name", "fmt": "text", "shown": "Jordan Lee"}, {"card": "intro", "source": "facts", "path": "person.role", "fmt": "text", "shown": "Data Engineer"}, {"card": "intro", "source": "facts", "path": "person.team", "fmt": "text", "shown": "Analytics"}, {"card": "intro", "source": "facts", "path": "window.start", "fmt": "year", "shown": "2026"}, {"card": "total", "source": "facts", "path": "git.totals.commits", "fmt": "int", "shown": "11"}, {"card": "total", "source": "facts", "path": "window.start", "fmt": "date_long", "shown": "Jan 1, 2026"}, {"card": "total", "source": "facts", "path": "window.end", "fmt": "date_long", "shown": "Dec 31, 2026"}, {"card": "total", "source": "facts", "path": "git.repo_count", "fmt": "int", "shown": "2"}, {"card": "total", "source": "facts", "path": "git.totals.active_days", "fmt": "int", "shown": "9"}, {"card": "projects", "source": "facts", "path": "git.repos.0.label", "fmt": "text", "shown": "transit-pipeline"}, {"card": "projects", "source": "facts", "path": "git.repos.0.mine.commits", "fmt": "int", "shown": "9"}, {"card": "projects", "source": "facts", "path": "git.repos.1.label", "fmt": "text", "shown": "dashboards"}, {"card": "projects", "source": "facts", "path": "git.repos.1.mine.commits", "fmt": "int", "shown": "2"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.0.area", "fmt": "text", "shown": "Python"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.0.share", "fmt": "pct", "shown": "27%"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.1.area", "fmt": "text", "shown": "SQL & Data"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.1.share", "fmt": "pct", "shown": "27%"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.2.area", "fmt": "text", "shown": "Docs"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.2.share", "fmt": "pct", "shown": "18%"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.3.area", "fmt": "text", "shown": "Web & UI"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.3.share", "fmt": "pct", "shown": "18%"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.4.area", "fmt": "text", "shown": "Tests"}, {"card": "genres", "source": "facts", "path": "git.totals.areas.4.share", "fmt": "pct", "shown": "9%"}, {"card": "busiest_month", "source": "facts", "path": "git.totals.busiest_month.month", "fmt": "month_name", "shown": "March"}, {"card": "busiest_month", "source": "facts", "path": "git.totals.busiest_month.commits", "fmt": "int", "shown": "5"}, {"card": "busiest_month", "source": "facts", "path": "git.totals.busiest_day.date", "fmt": "date_short", "shown": "Mar 3"}, {"card": "busiest_month", "source": "facts", "path": "git.totals.busiest_day.commits", "fmt": "int", "shown": "3"}, {"card": "busiest_month", "source": "facts", "path": "git.totals.longest_streak_days", "fmt": "int", "shown": "2"}, {"card": "glow_up", "source": "answers", "path": "glow_up.after", "fmt": "text", "shown": "6 min"}, {"card": "glow_up", "source": "answers", "path": "glow_up.label", "fmt": "text", "shown": "Nightly ridership load time", "default": ""}, {"card": "glow_up", "source": "answers", "path": "glow_up.before", "fmt": "text", "shown": "40 min"}, {"card": "quality", "source": "facts", "path": "git.totals.commits_touching_tests", "fmt": "int", "shown": "2"}, {"card": "quality", "source": "facts", "path": "git.totals.test_commit_share", "fmt": "pct", "shown": "18%"}, {"card": "claude", "source": "facts", "path": "claude.sessions", "fmt": "int", "shown": "3"}, {"card": "claude", "source": "facts", "path": "claude.top_tools.0.tool", "fmt": "text", "shown": "Bash"}, {"card": "claude", "source": "facts", "path": "claude.top_tools.0.uses", "fmt": "int", "shown": "6"}, {"card": "claude", "source": "facts", "path": "git.totals.claude_assisted_commits", "fmt": "int", "shown": "1"}, {"card": "claude", "source": "facts", "path": "claude.peak_hour", "fmt": "hour12", "shown": "9 am"}, {"card": "claude", "source": "facts", "path": "claude.tokens.output_tokens", "fmt": "compact", "shown": "390"}, {"card": "claude", "source": "facts", "path": "claude.active_days", "fmt": "int", "shown": "3"}, {"card": "collaborator", "source": "facts", "path": "git.top_collaborators.0.name", "fmt": "text", "shown": "Sam Okafor"}, {"card": "collaborator", "source": "facts", "path": "git.top_collaborators.1.name", "fmt": "text", "shown": "Riley Park"}, {"card": "collaborator", "source": "facts", "path": "git.top_collaborators.1.commits", "fmt": "int", "shown": "1"}, {"card": "collaborator", "source": "facts", "path": "git.top_collaborators.0.commits", "fmt": "int", "shown": "3"}, {"card": "biggest_hit", "source": "answers", "path": "biggest_hit.title", "fmt": "text", "shown": "Ridership dashboard"}, {"card": "biggest_hit", "source": "answers", "path": "biggest_hit.detail", "fmt": "text", "shown": "Launched in March and now used by the planning team every week.", "default": ""}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-01", "fmt": "int", "shown": "1", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-02", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-03", "fmt": "int", "shown": "5", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-04", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-05", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-06", "fmt": "int", "shown": "3", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-07", "fmt": "int", "shown": "1", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-08", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-09", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-10", "fmt": "int", "shown": "0", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-11", "fmt": "int", "shown": "1", "default": 0}, {"card": "tracklist", "source": "facts", "path": "git.totals.by_month.2026-12", "fmt": "int", "shown": "0", "default": 0}, {"card": "persona", "source": "answers", "path": "principle", "fmt": "text", "shown": "Use SQL models over notebooks"}, {"card": "persona", "source": "facts", "path": "git.totals.peak_hour", "fmt": "hour12", "shown": "9 am"}, {"card": "persona", "source": "facts", "path": "git.totals.areas.0.share", "fmt": "pct", "shown": "27%"}, {"card": "persona", "source": "facts", "path": "git.totals.areas.0.area", "fmt": "text", "shown": "Python"}, {"card": "summary", "source": "facts", "path": "git.totals.commits", "fmt": "int", "shown": "11"}, {"card": "summary", "source": "facts", "path": "git.repo_count", "fmt": "int", "shown": "2"}, {"card": "summary", "source": "facts", "path": "git.totals.active_days", "fmt": "int", "shown": "9"}, {"card": "summary", "source": "facts", "path": "git.totals.longest_streak_days", "fmt": "int", "shown": "2"}, {"card": "summary", "source": "facts", "path": "claude.sessions", "fmt": "int", "shown": "3"}, {"card": "summary", "source": "facts", "path": "git.totals.commits_touching_tests", "fmt": "int", "shown": "2"}, {"card": "summary", "source": "facts", "path": "git.totals.claude_assisted_commits", "fmt": "int", "shown": "1"}, {"card": "summary", "source": "facts", "path": "git.repos.0.label", "fmt": "text", "shown": "transit-pipeline"}, {"card": "summary", "source": "facts", "path": "person.name", "fmt": "text", "shown": "Jordan Lee"}, {"card": "summary", "source": "facts", "path": "window.start", "fmt": "year", "shown": "2026"}]</script>
+<script>
+// Story deck navigation: scroll-snap does the moving; this keeps progress, buttons and keys in sync.
+(() => {
+  const deck = document.querySelector(".deck");
+  const cards = [...deck.querySelectorAll(".card")];
+  const bars = [...document.querySelectorAll(".progress button")];
+  const [back, next] = document.querySelectorAll(".nav button");
+  const count = document.querySelector(".nav output");
+  const root = document.documentElement;
+  let current = 0;   // the card shown as active
+  let target = 0;    // where navigation is heading; keys and buttons step from here, never from a stale reading
+
+  const clamp = (i) => Math.max(0, Math.min(cards.length - 1, i));
+  const leftFor = (i) => cards[i].offsetLeft - (deck.clientWidth - cards[i].offsetWidth) / 2;
+
+  const setActive = (i) => {
+    current = i;
+    cards.forEach((c, n) => c.classList.toggle("is-active", n === i));
+    bars.forEach((b, n) => {
+      b.classList.toggle("done", n < i);
+      b.setAttribute("aria-current", n === i ? "true" : "false");
+    });
+    back.disabled = i === 0;
+    next.disabled = i === cards.length - 1;
+    count.textContent = `${i + 1} of ${cards.length}`;
+    // progress bars sit on top of the card, so they take that card's text colour
+    root.style.setProperty("--chrome", getComputedStyle(cards[i]).getPropertyValue("--chrome-on") || "#fff");
+  };
+
+  const go = (i, instant) => {
+    target = clamp(i);
+    setActive(target);
+    deck.scrollTo({ left: leftFor(target), behavior: instant ? "instant" : "smooth" });
+  };
+
+  // The active card is the one nearest the centre. On a wide screen several cards are visible at once,
+  // so "is it visible" is not enough.
+  const nearest = () => {
+    const mid = deck.scrollLeft + deck.clientWidth / 2;
+    let best = 0, gap = Infinity;
+    cards.forEach((c, i) => {
+      const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < gap) { gap = d; best = i; }
+    });
+    return best;
+  };
+  let settle;
+  deck.addEventListener("scroll", () => {
+    clearTimeout(settle);
+    // once scrolling stops (a swipe, a drag, or our own move), sync to wherever the deck actually is
+    settle = setTimeout(() => {
+      const i = nearest();
+      target = i;
+      if (i !== current) setActive(i);
+    }, 120);
+  }, { passive: true });
+
+  back.addEventListener("click", () => go(target - 1));
+  next.addEventListener("click", () => go(target + 1));
+  bars.forEach((b, i) => b.addEventListener("click", () => go(i)));
+  cards.forEach((c, i) => c.addEventListener("click", (e) => {
+    if (i !== target) return go(i);
+    const r = c.getBoundingClientRect();
+    go(target + (e.clientX - r.left < r.width / 3 ? -1 : 1));
+  }));
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = { ArrowRight: 1, " ": 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+    if (step) { e.preventDefault(); if (!e.repeat) go(target + step); }
+    if (e.key === "Home") { e.preventDefault(); go(0); }
+    if (e.key === "End") { e.preventDefault(); go(cards.length - 1); }
+  });
+
+  // one-line names: shrink until they fit, whatever font the device has
+  const fitAll = () => document.querySelectorAll(".fit").forEach((el) => {
+    el.style.fontSize = el.dataset.size || (el.dataset.size = el.style.fontSize);
+    for (let i = 0; i < 30 && el.scrollWidth > el.clientWidth + 1; i++) {
+      el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + "px";
+    }
+  });
+  fitAll();
+  addEventListener("resize", () => { fitAll(); go(target, true); });
+
+  // wrapped.html#5 opens on card 5 (handy for sharing one card)
+  go(clamp((parseInt(location.hash.slice(1), 10) || 1) - 1), true);
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+// Story deck navigation: scroll-snap does the moving; this keeps progress, buttons and keys in sync.
+(() => {
+  const deck = document.querySelector(".deck");
+  const cards = [...deck.querySelectorAll(".card")];
+  const bars = [...document.querySelectorAll(".progress button")];
+  const [back, next] = document.querySelectorAll(".nav button");
+  const count = document.querySelector(".nav output");
+  const root = document.documentElement;
+  let current = 0;   // the card shown as active
+  let target = 0;    // where navigation is heading; keys and buttons step from here, never from a stale reading
+
+  const clamp = (i) => Math.max(0, Math.min(cards.length - 1, i));
+  const leftFor = (i) => cards[i].offsetLeft - (deck.clientWidth - cards[i].offsetWidth) / 2;
+
+  const setActive = (i) => {
+    current = i;
+    cards.forEach((c, n) => c.classList.toggle("is-active", n === i));
+    bars.forEach((b, n) => {
+      b.classList.toggle("done", n < i);
+      b.setAttribute("aria-current", n === i ? "true" : "false");
+    });
+    back.disabled = i === 0;
+    next.disabled = i === cards.length - 1;
+    count.textContent = `${i + 1} of ${cards.length}`;
+    // progress bars sit on top of the card, so they take that card's text colour
+    root.style.setProperty("--chrome", getComputedStyle(cards[i]).getPropertyValue("--chrome-on") || "#fff");
+  };
+
+  const go = (i, instant) => {
+    target = clamp(i);
+    setActive(target);
+    deck.scrollTo({ left: leftFor(target), behavior: instant ? "instant" : "smooth" });
+  };
+
+  // The active card is the one nearest the centre. On a wide screen several cards are visible at once,
+  // so "is it visible" is not enough.
+  const nearest = () => {
+    const mid = deck.scrollLeft + deck.clientWidth / 2;
+    let best = 0, gap = Infinity;
+    cards.forEach((c, i) => {
+      const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < gap) { gap = d; best = i; }
+    });
+    return best;
+  };
+  let settle;
+  deck.addEventListener("scroll", () => {
+    clearTimeout(settle);
+    // once scrolling stops (a swipe, a drag, or our own move), sync to wherever the deck actually is
+    settle = setTimeout(() => {
+      const i = nearest();
+      target = i;
+      if (i !== current) setActive(i);
+    }, 120);
+  }, { passive: true });
+
+  back.addEventListener("click", () => go(target - 1));
+  next.addEventListener("click", () => go(target + 1));
+  bars.forEach((b, i) => b.addEventListener("click", () => go(i)));
+  cards.forEach((c, i) => c.addEventListener("click", (e) => {
+    if (i !== target) return go(i);
+    const r = c.getBoundingClientRect();
+    go(target + (e.clientX - r.left < r.width / 3 ? -1 : 1));
+  }));
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = { ArrowRight: 1, " ": 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+    if (step) { e.preventDefault(); if (!e.repeat) go(target + step); }
+    if (e.key === "Home") { e.preventDefault(); go(0); }
+    if (e.key === "End") { e.preventDefault(); go(cards.length - 1); }
+  });
+
+  // one-line names: shrink until they fit, whatever font the device has
+  const fitAll = () => document.querySelectorAll(".fit").forEach((el) => {
+    el.style.fontSize = el.dataset.size || (el.dataset.size = el.style.fontSize);
+    for (let i = 0; i < 30 && el.scrollWidth > el.clientWidth + 1; i++) {
+      el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + "px";
+    }
+  });
+  fitAll();
+  addEventListener("resize", () => { fitAll(); go(target, true); });
+
+  // wrapped.html#5 opens on card 5 (handy for sharing one card)
+  go(clamp((parseInt(location.hash.slice(1), 10) || 1) - 1), true);
+})();

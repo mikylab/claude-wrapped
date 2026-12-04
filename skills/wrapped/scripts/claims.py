@@ -1,0 +1,85 @@
+"""Shared by build_wrapped.py and verify.py: how a fact becomes text on a card.
+
+A claim is {"card", "source" ("facts" | "answers"), "path", "fmt", "shown"}. The builder can only put a number on a
+card through Claims.show(), so every number has a path; the verifier re-resolves each path and re-formats it.
+"""
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+
+MISSING = object()
+
+
+def resolve(data, path: str, default=MISSING):
+    cur = data
+    for part in path.split("."):
+        if isinstance(cur, list):
+            try:
+                cur = cur[int(part)]
+            except (ValueError, IndexError):
+                cur = MISSING
+        elif isinstance(cur, dict):
+            cur = cur.get(part, MISSING)
+        else:
+            cur = MISSING
+        if cur is MISSING:
+            if default is MISSING:
+                raise KeyError(path)
+            return default
+    return cur
+
+
+def _hour12(h) -> str:
+    h = int(h)
+    return f"{h % 12 or 12} {'am' if h < 12 else 'pm'}"
+
+
+def _compact(n) -> str:
+    n = int(n)
+    for div, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if n >= div:
+            return f"{n / div:.1f}".rstrip("0").rstrip(".") + suffix
+    return str(n)
+
+
+def _date(s) -> dt.date:
+    return dt.date.fromisoformat(str(s))
+
+
+FORMATTERS = {
+    "int": lambda v: f"{int(v):,}",
+    "pct": lambda v: f"{round(float(v) * 100)}%",
+    "hour12": _hour12,
+    "compact": _compact,
+    "text": lambda v: str(v),
+    "month_name": lambda v: calendar.month_name[int(str(v)[5:7])],
+    "month_short": lambda v: calendar.month_abbr[int(str(v)[5:7])],
+    "date_short": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}",
+    "date_long": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}, {_date(v).year}",
+    "year": lambda v: str(_date(v).year),
+}
+
+
+class Claims:
+    def __init__(self, facts: dict, answers: dict):
+        self.data = {"facts": facts, "answers": answers}
+        self.items: list[dict] = []
+        self.card = ""
+
+    def has(self, path: str, source: str = "facts") -> bool:
+        v = resolve(self.data[source], path, None)
+        return v not in (None, "", [], {}, 0)
+
+    def get(self, path: str, source: str = "facts", default=None):
+        return resolve(self.data[source], path, default)
+
+    def show(self, path: str, fmt: str = "int", source: str = "facts", default=MISSING) -> str:
+        """Format the value at `path` and record that this card displays it."""
+        value = resolve(self.data[source], path, default)
+        shown = FORMATTERS[fmt](value)
+        item = {"card": self.card, "source": source, "path": path, "fmt": fmt, "shown": shown}
+        if default is not MISSING:
+            item["default"] = default
+        self.items.append(item)
+        return shown

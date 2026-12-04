@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "claude-wrapped",
+  "owner": {
+    "name": "AUTHOR_NAME"
+  },
+  "plugins": [
+    {
+      "name": "wrapped",
+      "source": "./",
+      "description": "Your year as a Wrapped-style story, video, and Year in Review PDF from git and Claude Code usage."
+    }
+  ]
+}

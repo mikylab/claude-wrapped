@@ -1,0 +1,215 @@
+/* Wrapped story deck. Brand colours arrive as --primary/--accent/--ink/--paper and per-field --bg/--fg/--pop. */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--stage);
+  color: var(--paper);
+  font-family: var(--font-body);
+  overflow: hidden;
+  --h: min(calc(100dvh - 4.5rem), 820px);
+  --w: min(100vw, calc(var(--h) * 0.5625));
+}
+
+/* ---------- deck ---------- */
+.deck {
+  display: flex;
+  gap: 1.25rem;
+  height: 100dvh;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding-inline: calc(50vw - var(--w) / 2);
+  padding-bottom: 3rem;
+  scrollbar-width: none;
+}
+.deck::-webkit-scrollbar { display: none; }
+
+.card {
+  flex: 0 0 auto;
+  width: var(--w);
+  height: calc(var(--w) / 0.5625);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: clamp(0px, calc((100vw - var(--w)) * 99), 28px); /* square on phones, rounded when framed */
+  opacity: .35;
+  transition: opacity .3s;
+}
+.card.is-active { opacity: 1; }
+.card-body {
+  position: absolute;
+  inset: 0;
+  padding: 13cqw 8cqw 9cqw;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------- type ---------- */
+.card :is(h1, h2, p, ol, ul) { margin: 0; padding: 0; }
+.display, .mega, .poster, .rank-name, .band-name, .stat b, .track-n {
+  font-family: var(--font-display);
+  font-stretch: 75%;
+  font-weight: 800;
+  line-height: .86;
+  letter-spacing: -.01em;
+}
+.say { font-size: 7.4cqw; font-weight: 650; line-height: 1.1; text-wrap: balance; }
+/* small print reads like a terminal: this is a tool for people who live in one */
+.fine {
+  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 3.05cqw; line-height: 1.45; opacity: .85; max-width: 40ch; text-wrap: pretty;
+}
+.pop { color: var(--pop); }
+.push { margin-top: auto !important; }
+
+.poster { font-size: calc(var(--size) * 1cqw); text-transform: uppercase; overflow-wrap: anywhere; }
+.mega {
+  font-size: calc(var(--size) * 1cqw);
+  color: var(--pop);
+  margin: 2cqw -3cqw 1cqw -1.5cqw !important;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.display { font-size: calc(var(--size, 20) * 1cqw); text-transform: uppercase; overflow-wrap: anywhere; }
+
+/* ---------- ranked list (top projects) ---------- */
+.ranks { list-style: none; display: flex; flex-direction: column; gap: 4.5cqw; margin-top: 8cqw !important;
+  flex: 1; max-height: 112cqw; justify-content: space-between; }
+.ranks li { display: grid; grid-template-columns: 9cqw 1fr auto; align-items: baseline; column-gap: 2cqw; }
+.rank-no { font-size: 4.2cqw; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+.rank-name { font-size: 10.5cqw; overflow-wrap: anywhere; text-transform: uppercase; }
+.ranks li:first-child .rank-name { font-size: 15cqw; color: var(--pop); }
+.rank-count { font-size: 4.6cqw; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rank-bar { grid-column: 2 / -1; height: 3.2cqw; margin-top: 2cqw; min-width: 1.2cqw; background: var(--pop); width: calc(var(--share) * 100%); }
+
+/* ---------- genres: full-bleed bands sized by share ---------- */
+.card.bands .card-body { padding: 0; }
+.bands-head { padding: 13cqw 8cqw 6cqw; background: var(--bg); color: var(--fg); }
+.band-stack { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.band {
+  flex: var(--grow) 1 0;
+  min-height: 12.5cqw;
+  background: var(--bg);
+  color: var(--fg);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 3cqw;
+  padding: 2.5cqw 8cqw;
+}
+.band-name { font-size: 9cqw; text-transform: uppercase; }
+.band:first-child .band-name { font-size: 15cqw; }
+.band-share { font-size: 5cqw; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+/* one-line names: sized in the markup, then shrunk by script if the font runs wide */
+.fit { display: block; white-space: nowrap; overflow: hidden; min-width: 0; line-height: 1; }
+
+/* ---------- the year as a block matrix: a column per month, a block per day ---------- */
+.matrix { flex: 1; min-height: 0; display: flex; gap: 1.1cqw; margin-top: 6cqw; }
+.matrix div { flex: 1; display: grid; grid-template-rows: repeat(31, 1fr) auto; gap: .45cqw; }
+.matrix i { display: block; background: currentColor; opacity: .13; border-radius: .3cqw; }
+.matrix .x { opacity: 0; }
+.matrix .l1 { opacity: .38; }
+.matrix .l2 { opacity: .62; }
+.matrix .l3 { opacity: .85; }
+.matrix .l4 { opacity: 1; background: var(--pop); }
+.matrix span { font-size: 2.6cqw; font-weight: 650; text-align: center; padding-top: 1cqw; }
+
+/* ---------- a hundred blocks: each one percent ---------- */
+.hundred { display: grid; grid-template-columns: repeat(10, 1fr); gap: 1.3cqw; margin-top: 8cqw; }
+.hundred i { display: block; aspect-ratio: 1; background: currentColor; opacity: .16; border-radius: .6cqw; }
+.hundred .on { background: var(--pop); opacity: 1; }
+
+/* ---------- month bars ---------- */
+.months { display: flex; align-items: flex-end; gap: 1.4cqw; flex: 1; min-height: 30cqw; max-height: 78cqw; margin-top: 8cqw; }
+.months.hours { gap: .8cqw; max-height: none; }
+.months.hours span { min-height: 3.4cqw; white-space: nowrap; }
+.tracks.also { flex: 0 1 auto; gap: 2.6cqw; margin-top: 3cqw !important; }
+.months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1.2cqw; height: 100%; }
+.months i { display: block; width: 100%; height: max(calc(var(--v) * 100%), .6cqw); background: currentColor; opacity: .3; }
+.months .peak i { background: var(--pop); opacity: 1; }
+.months span { font-size: 2.6cqw; font-weight: 650; }
+
+/* ---------- tracklist ---------- */
+.tracks { list-style: none; margin-top: 6cqw !important; display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
+.tracks.also li { grid-template-columns: 1fr auto; }
+.tracks li { display: grid; grid-template-columns: 7cqw 1fr auto; align-items: baseline; column-gap: 2cqw; font-size: 4.6cqw; font-weight: 650; border-bottom: .35cqw solid color-mix(in srgb, currentColor 22%, transparent); padding-bottom: 1.1cqw; }
+.track-n { font-size: 4.6cqw; opacity: .7; font-variant-numeric: tabular-nums; }
+.tracks .peak { color: var(--pop); }
+.track-len { font-variant-numeric: tabular-nums; }
+
+/* ---------- before → after ---------- */
+.shift { display: grid; gap: 3cqw; margin-top: 8cqw; }
+.shift .from { font-size: 9cqw; opacity: .6; text-decoration: line-through; text-decoration-thickness: .6cqw; }
+.shift .to { font-size: 21cqw; color: var(--pop); }
+
+/* ---------- quote ---------- */
+.quote { font-size: 6.2cqw; font-weight: 650; line-height: 1.2; text-wrap: balance; border-left: 1.2cqw solid var(--pop); padding-left: 4cqw; margin-top: 7cqw !important; }
+
+/* ---------- summary grid ---------- */
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6cqw 5cqw; margin-top: 8cqw; }
+.stat b { display: block; font-size: 17cqw; color: var(--pop); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 3.8cqw; font-weight: 650; }
+.stat.wide { grid-column: 1 / -1; }
+.stat.wide b { font-size: 13cqw; text-transform: uppercase; }
+
+/* ---------- chrome: progress + buttons ---------- */
+.progress {
+  position: fixed;
+  top: calc((100dvh - 3rem - var(--w) / 0.5625) / 2 + .7rem);
+  left: 50%;
+  translate: -50% 0;
+  width: calc(var(--w) - 1.6rem);
+  display: flex;
+  gap: 4px;
+  z-index: 3;
+}
+.progress button {
+  flex: 1; height: 16px; padding: 6px 0; border: 0; background: none; cursor: pointer;
+}
+.progress button::before {
+  content: ""; display: block; height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--chrome) 30%, transparent);
+  transition: background .25s;
+}
+.progress button.done::before, .progress button[aria-current="true"]::before { background: var(--chrome); }
+.progress button:focus-visible, .nav button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.nav {
+  position: fixed; bottom: .6rem; left: 50%; translate: -50% 0;
+  width: var(--w); display: flex; justify-content: space-between; align-items: center;
+  padding-inline: .8rem; z-index: 3;
+  font-size: .9rem; color: var(--paper);
+}
+.nav button {
+  font: inherit; font-weight: 700; color: var(--paper);
+  background: color-mix(in srgb, var(--paper) 12%, transparent);
+  border: 0; border-radius: 999px; padding: .55rem 1.1rem; cursor: pointer; min-width: 5.2rem;
+}
+.nav button:disabled { opacity: .3; cursor: default; }
+.nav output { font-variant-numeric: tabular-nums; opacity: .75; }
+
+/* one moment per card: its contents step in when it becomes the active card */
+@keyframes step-in { from { opacity: 0; translate: 0 5cqw; } }
+.card.is-active .card-body > * { animation: step-in .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+.card.is-active .card-body > :nth-child(2) { animation-delay: .08s; }
+.card.is-active .card-body > :nth-child(3) { animation-delay: .16s; }
+.card.is-active .card-body > :nth-child(n+4) { animation-delay: .24s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .card.is-active .card-body > * { animation: none; }
+  .deck { scroll-behavior: auto; }
+  .card, .progress button::before { transition: none; }
+}
+@media print {
+  body { overflow: visible; }
+  .deck { display: block; height: auto; padding: 0; }
+  .card { opacity: 1; break-after: page; margin: 0 auto; }
+  .progress, .nav { display: none; }
+}

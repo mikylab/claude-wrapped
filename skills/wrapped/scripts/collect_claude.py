@@ -1,0 +1,232 @@
+"""Collect Claude Code usage facts for /wrapped. Metadata only, stdlib only.
+
+What is read from ~/.claude/projects/*/*.jsonl, per line, and nothing else:
+  timestamp, sessionId, cwd (basename only), version, type,
+  message.model, message.usage.{input,output,cache_creation_input,cache_read_input}_tokens,
+  message.content[].name for blocks of type "tool_use" (the tool's name, never its input).
+Prompt text, replies, tool inputs and tool results are never copied out. history.jsonl is never opened.
+
+What is read from config: names of skills/agents/commands folders, names of installed plugins,
+key names (never values) of settings.json, number of hooks, and whether CLAUDE.md exists.
+
+Usage:
+  python collect_claude.py --config wrapped.toml --out facts.claude.json [--claude-home ~/.claude] [--dry-run]
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import fnmatch
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config as cfgmod  # noqa: E402
+from collect_git import parse_window  # noqa: E402
+
+USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+NEVER_OPEN = {"history.jsonl", ".credentials.json", "credentials.json"}
+
+
+def extract(line: str) -> dict | None:
+    """Pull allowlisted metadata out of one transcript line. Returns None for unusable lines."""
+    try:
+        rec = json.loads(line)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    if not isinstance(rec, dict) or not rec.get("timestamp"):
+        return None
+    msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
+    usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
+    tools = []
+    content = msg.get("content")
+    if isinstance(content, list):
+        tools = [b.get("name") for b in content
+                 if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("name"), str)]
+    cwd = rec.get("cwd")
+    return {
+        "timestamp": rec["timestamp"],
+        "session": str(rec.get("sessionId") or ""),
+        "project": Path(cwd).name if isinstance(cwd, str) and cwd else None,
+        "version": rec.get("version") if isinstance(rec.get("version"), str) else None,
+        "type": rec.get("type") if rec.get("type") in ("user", "assistant") else None,
+        "model": msg.get("model") if isinstance(msg.get("model"), str) else None,
+        "usage": {k: int(usage.get(k) or 0) for k in USAGE_KEYS if isinstance(usage.get(k, 0), (int, float))},
+        "tools": tools,
+        "tool_result": isinstance(content, list) and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in content),
+    }
+
+
+def _parse_ts(ts: str, tz) -> dt.datetime | None:
+    try:
+        t = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t.astimezone(tz) if tz else t.astimezone()  # "commit" tz → this machine's local clock
+
+
+def project_allowed(label: str, rules: dict) -> bool:
+    inc, exc = rules.get("include", ["*"]), rules.get("exclude", [])
+    return any(fnmatch.fnmatch(label, g) for g in inc) and not any(fnmatch.fnmatch(label, g) for g in exc)
+
+
+def config_inventory(home: Path) -> dict:
+    def names(d: Path, pattern="*"):
+        return sorted(p.stem if p.is_file() else p.name for p in d.glob(pattern)) if d.is_dir() else []
+
+    inv: dict = {
+        "skills": names(home / "skills"),
+        "agents": names(home / "agents", "*.md"),
+        "commands": names(home / "commands", "*.md"),
+        "has_global_claude_md": (home / "CLAUDE.md").is_file(),
+    }
+    plugins_file = home / "plugins" / "installed_plugins.json"
+    if plugins_file.is_file():
+        try:
+            data = json.loads(plugins_file.read_text(encoding="utf-8"))
+            plugs = data.get("plugins", data) if isinstance(data, dict) else {}
+            inv["plugins"] = sorted(k.split("@")[0] for k in plugs) if isinstance(plugs, dict) else []
+        except (json.JSONDecodeError, OSError):
+            inv["plugins"] = []
+    settings = home / "settings.json"
+    if settings.is_file():
+        try:
+            s = json.loads(settings.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            s = {}
+        inv["settings_keys"] = sorted(s.keys()) if isinstance(s, dict) else []
+        hooks = s.get("hooks", {}) if isinstance(s, dict) else {}
+        inv["hook_count"] = sum(len(v) for v in hooks.values() if isinstance(v, list)) if isinstance(hooks, dict) else 0
+    return inv
+
+
+def collect(cfg: dict, home: Path) -> dict:
+    start, end, tz = parse_window(cfg)
+    rules = cfg["privacy"]["claude_projects"]
+    alias = cfg["privacy"]["repo_names"] == "alias"
+    proj_root = home / "projects"
+
+    sessions: dict[str, dict] = {}
+    tools = collections.Counter()
+    models = collections.Counter()
+    tokens = collections.Counter()
+    by_hour = collections.Counter()
+    by_weekday = collections.Counter()
+    versions: set[str] = set()
+    prompts = 0
+    skipped_projects = 0
+
+    files = sorted(proj_root.glob("*/*.jsonl")) if proj_root.is_dir() else []
+    for f in files:
+        if f.name in NEVER_OPEN or cfgmod.is_never_read(f):
+            continue
+        with f.open(encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = extract(line)
+                if not m:
+                    continue
+                t = _parse_ts(m["timestamp"], tz)
+                if t is None or not (start <= t.date() <= end):
+                    continue
+                label = m["project"] or f.parent.name
+                if not project_allowed(label, rules):
+                    skipped_projects += 1
+                    continue
+                sid = m["session"] or f.stem
+                s = sessions.setdefault(sid, {"project": label, "first": t, "last": t, "turns": 0})
+                s["first"], s["last"] = min(s["first"], t), max(s["last"], t)
+                if m["type"] == "user" and not m["tool_result"]:
+                    prompts += 1
+                if m["type"] == "assistant":
+                    s["turns"] += 1
+                    if m["model"] and not m["model"].startswith("<"):
+                        models[m["model"]] += 1
+                    tokens.update(m["usage"])
+                    tools.update(m["tools"])
+                    by_hour[t.hour] += 1
+                    by_weekday[t.strftime("%A")] += 1
+                if m["version"]:
+                    versions.add(m["version"])
+
+    if not sessions:
+        return {"sessions": 0, "config": config_inventory(home)}
+
+    days = sorted({s["first"].date() for s in sessions.values()} | {s["last"].date() for s in sessions.values()})
+    streak = best = 1
+    for a, b in zip(days, days[1:]):
+        streak = streak + 1 if (b - a).days == 1 else 1
+        best = max(best, streak)
+    by_month = collections.Counter(s["first"].strftime("%Y-%m") for s in sessions.values())
+    per_proj = collections.Counter(s["project"] for s in sessions.values())
+    labels = {p: (f"Claude project {i + 1}" if alias else p) for i, (p, _) in enumerate(per_proj.most_common())}
+    longest = max(sessions.values(), key=lambda s: s["last"] - s["first"])
+    total_assistant = sum(models.values()) or 1
+
+    def ver_key(v):
+        return tuple(int(x) if x.isdigit() else 0 for x in v.split("."))
+
+    return {
+        "sessions": len(sessions),
+        "active_days": len(days),
+        "longest_streak_days": best,
+        "prompts": prompts,
+        "assistant_turns": sum(s["turns"] for s in sessions.values()),
+        "longest_session_minutes": round((longest["last"] - longest["first"]).total_seconds() / 60),
+        "busiest_month": dict(zip(("month", "sessions"), by_month.most_common(1)[0])),
+        "by_month": dict(sorted(by_month.items())),
+        "by_hour": {str(h): by_hour[h] for h in sorted(by_hour)},
+        "by_weekday": dict(by_weekday.most_common()),
+        "peak_hour": by_hour.most_common(1)[0][0] if by_hour else None,
+        "top_tools": [{"tool": k, "uses": v} for k, v in tools.most_common(10)],
+        "models": [{"model": k, "share": round(v / total_assistant, 4)} for k, v in models.most_common()],
+        "tokens": {k: tokens.get(k, 0) for k in USAGE_KEYS},
+        "projects": [{"project": labels[p], "sessions": n} for p, n in per_proj.most_common()],
+        "claude_code_versions": {"first": min(versions, key=ver_key), "last": max(versions, key=ver_key)}
+        if versions else {},
+        "filtered_out_records": skipped_projects,
+        "config": config_inventory(home),
+    }
+
+
+def dry_run(cfg: dict, home: Path) -> dict:
+    proj_root = home / "projects"
+    folders = sorted(p.name for p in proj_root.iterdir() if p.is_dir()) if proj_root.is_dir() else []
+    return {
+        "claude_home": str(home),
+        "enabled": cfg["privacy"]["claude_usage"],
+        "project_folders": len(folders),
+        "transcript_files": len(list(proj_root.glob("*/*.jsonl"))) if proj_root.is_dir() else 0,
+        "fields_read": ["timestamp", "sessionId", "cwd (folder name only)", "version", "type",
+                        "message.model", "message.usage token counts", "tool_use block names"],
+        "never_read": sorted(NEVER_OPEN) + ["prompt/response text", "tool inputs", "tool results",
+                                            "settings.json values"],
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default="wrapped.toml")
+    ap.add_argument("--out", default="facts.claude.json")
+    ap.add_argument("--claude-home", default=str(Path.home() / ".claude"))
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    cfg = cfgmod.load(a.config)
+    home = Path(cfgmod.expand(a.claude_home))
+    if a.dry_run:
+        print(json.dumps(dry_run(cfg, home), indent=2))
+        return 0
+    if not cfg["privacy"]["claude_usage"]:
+        Path(a.out).write_text(json.dumps({"disabled": True}, indent=2), encoding="utf-8")
+        print("Claude usage collection is off (privacy.claude_usage = false)")
+        return 0
+    facts = collect(cfg, home)
+    Path(a.out).write_text(json.dumps(facts, indent=2), encoding="utf-8")
+    print(f"wrote {a.out}: {facts['sessions']} Claude Code sessions")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

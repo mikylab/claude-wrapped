@@ -1,0 +1,259 @@
+"""Collector tests on fully fictional fixtures (examples/make_fixtures.py)."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills" / "wrapped" / "scripts"))
+sys.path.insert(0, str(ROOT / "examples"))
+
+import collect_claude  # noqa: E402
+import collect_git  # noqa: E402
+import config  # noqa: E402
+import make_fixtures  # noqa: E402
+
+
+class FixtureCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="wrapped-test-"))
+        cls.fx = make_fixtures.build(cls.tmp)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def cfg(self, **over):
+        return config.load(self.fx["config"], overrides=over, user_config=None)
+
+    def git_facts(self, **over):
+        return collect_git.collect(self.cfg(**over))
+
+    def repo(self, facts, label):
+        return next(r for r in facts["repos"] if r["label"] == label)
+
+
+class TestGitCollector(FixtureCase):
+    def test_author_filtering_excludes_teammates(self):
+        tp = self.repo(self.git_facts(), "transit-pipeline")
+        self.assertEqual(tp["mine"]["commits"], 9)
+        self.assertEqual({o["name"]: o["commits"] for o in tp["others"]}, {"Sam Okafor": 2})
+        # the teammate's fixed-report engine and its PR #7 must not be credited to the person
+        self.assertNotIn(7, tp["mine"]["refs"])
+        self.assertFalse(any("report engine" in s["subject"].lower() for s in tp["subjects"]))
+
+    def test_multi_identity_merging(self):
+        f = self.git_facts()
+        self.assertEqual(f["totals"]["commits"], 11)
+        only_first = self.git_facts(identity={"names": ["Jordan Lee"], "emails": ["jordan@example.com"]})
+        self.assertEqual(only_first["totals"]["commits"], 11 - 4)  # 3 model steps + dark mode used identity 2
+
+    def test_identity_match_by_email_only(self):
+        f = self.git_facts(identity={"names": [], "emails": ["JLEE@users.noreply.example.com"]})
+        self.assertEqual(f["totals"]["commits"], 4)
+
+    def test_date_window(self):
+        f = self.git_facts()
+        self.assertEqual(f["totals"]["first_commit"], "2026-01-10")
+        self.assertEqual(f["totals"]["last_commit"], "2026-11-20")
+        narrow = self.git_facts(window={"start": "2026-03-01", "end": "2026-03-31"})
+        self.assertEqual(narrow["totals"]["commits"], 5)
+
+    def test_window_respects_timezone(self):
+        # 2025-12-31 20:00 -07:00 is 2026-01-01 03:00 UTC
+        utc = self.git_facts(window={"timezone": "UTC"})
+        self.assertEqual(utc["totals"]["commits"], 12)
+        self.assertEqual(utc["totals"]["first_commit"], "2026-01-01")
+
+    def test_excluded_and_non_git_repos_skipped(self):
+        f = self.git_facts()
+        self.assertEqual({r["label"] for r in f["repos"]}, {"transit-pipeline", "dashboards"})
+        self.assertEqual({s["reason"] for s in f["skipped_repos"]}, {"excluded", "not a git repo"})
+
+    def test_busiest_and_counts(self):
+        t = self.git_facts()["totals"]
+        self.assertEqual(t["busiest_month"], {"month": "2026-03", "commits": 5})
+        self.assertEqual(t["busiest_day"], {"date": "2026-03-03", "commits": 3})
+        self.assertEqual(t["claude_assisted_commits"], 1)
+        self.assertEqual(t["refs"], [20, 21, 22, 41, 42])
+        self.assertAlmostEqual(sum(a["share"] for a in t["areas"]), 1.0, places=3)
+
+    def test_unmerged_branch_commits_are_counted_once(self):
+        tp = self.repo(self.git_facts(), "transit-pipeline")
+        self.assertEqual(tp["mine"]["by_month"].get("2026-07"), 1)
+
+    def test_collaborators(self):
+        f = self.git_facts()
+        # 2 commits + 1 co-authored in transit-pipeline, + 1 under a second name ("sokafor", same email)
+        self.assertEqual(f["top_collaborators"][0], {"name": "Sam Okafor", "commits": 4})
+        self.assertNotIn("sokafor", json.dumps(f))
+
+    def test_teammate_alias_by_name_or_email(self):
+        for key in ("sokafor", "SAM@example.com", "Sam Okafor"):
+            f = self.git_facts(teammates={"aliases": {key: "Samira Okafor"}})
+            self.assertEqual(f["top_collaborators"][0], {"name": "Samira Okafor", "commits": 4}, key)
+
+    def test_commits_authored_by_claude_are_their_own_bucket(self):
+        f = self.git_facts()
+        self.assertEqual(f["claude_authored_commits"], 1)
+        self.assertNotIn("Claude", [c["name"] for c in f["top_collaborators"]])
+        db = self.repo(f, "dashboards")
+        self.assertEqual(db["mine"]["commits"], 2)
+        self.assertNotIn("Claude", [o["name"] for o in db["others"]])
+
+    def test_redaction_of_subjects(self):
+        tp = self.repo(self.git_facts(), "transit-pipeline")
+        text = json.dumps(tp["subjects"])
+        self.assertNotIn("jordan@example.com", text)
+        self.assertIn("[redacted]", text)
+
+    def test_loose_ends_ignore_env_and_excluded_paths(self):
+        le = self.repo(self.git_facts(), "transit-pipeline")["loose_ends"]
+        self.assertEqual(le["unmerged_branches"], 1)
+        self.assertEqual(le["uncommitted_files"], 1)  # notes.txt only; .env and data/ ignored
+
+    def test_docs_summaries(self):
+        docs = self.repo(self.git_facts(), "transit-pipeline")["docs"]
+        self.assertIn("Loads ridership data", docs["readme"])
+        self.assertIn("- Retry logic", docs["changelog"])
+        self.assertEqual(docs["decisions"], ["Use SQL models over notebooks"])
+
+    def test_no_secrets_or_dotenv_in_output(self):
+        text = json.dumps(self.git_facts(privacy={"preset": "open"}))
+        for s in make_fixtures.SECRETS:
+            self.assertNotIn(s, text)
+
+    def test_strict_preset(self):
+        f = self.git_facts(privacy={"preset": "strict"})
+        self.assertEqual({r["label"] for r in f["repos"]}, {"Project A", "Project B"})
+        tp = f["repos"][0]
+        self.assertNotIn("subjects", tp)
+        self.assertNotIn("docs", tp)
+        self.assertNotIn("loose_ends", tp)
+        self.assertEqual(f["top_collaborators"], [])
+        self.assertNotIn("Sam", json.dumps(f))
+
+    def test_teammate_display_modes(self):
+        f = self.git_facts(privacy={"teammates": "initials"})
+        self.assertEqual(f["top_collaborators"][0]["name"], "S.O.")
+
+    def test_repos_are_not_modified(self):
+        before = subprocess.run(["git", "-C", str(self.fx["transit"]), "status", "--porcelain"],
+                                capture_output=True, text=True).stdout
+        head = subprocess.run(["git", "-C", str(self.fx["transit"]), "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout
+        self.git_facts()
+        self.assertEqual(before, subprocess.run(["git", "-C", str(self.fx["transit"]), "status", "--porcelain"],
+                                                capture_output=True, text=True).stdout)
+        self.assertEqual(head, subprocess.run(["git", "-C", str(self.fx["transit"]), "rev-parse", "HEAD"],
+                                              capture_output=True, text=True).stdout)
+
+
+class TestClaudeCollector(FixtureCase):
+    def facts(self, **over):
+        over.setdefault("window", {"timezone": "UTC"})
+        return collect_claude.collect(self.cfg(**over), self.fx["claude_home"])
+
+    def test_counts(self):
+        f = self.facts()
+        self.assertEqual(f["sessions"], 3)                 # out-of-window and scratch excluded
+        self.assertEqual(f["prompts"], 3)                  # tool results are not prompts
+        self.assertEqual(f["assistant_turns"], 6)
+        self.assertEqual({t["tool"]: t["uses"] for t in f["top_tools"]}, {"Bash": 6, "Edit": 3})
+        self.assertEqual(f["tokens"]["input_tokens"], 900)
+        self.assertEqual(f["tokens"]["cache_read_input_tokens"], 3000)
+        self.assertEqual(f["longest_session_minutes"], 45)
+        self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.120"})
+        self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 2},
+                                         {"project": "dashboards", "sessions": 1}])
+
+    def test_metadata_only_no_content_leaks(self):
+        text = json.dumps(self.facts(privacy={"preset": "open"}))
+        for s in make_fixtures.SECRETS:
+            self.assertNotIn(s, text, f"{s} leaked into Claude facts")
+
+    def test_config_inventory_has_names_not_values(self):
+        inv = self.facts()["config"]
+        self.assertEqual(inv["skills"], ["wrapped"])
+        self.assertEqual(inv["plugins"], ["superpowers"])
+        self.assertEqual(inv["hook_count"], 2)
+        self.assertIn("env", inv["settings_keys"])
+        self.assertTrue(inv["has_global_claude_md"])
+
+    def test_alias_projects(self):
+        f = self.facts(privacy={"repo_names": "alias"})
+        self.assertEqual([p["project"] for p in f["projects"]], ["Claude project 1", "Claude project 2"])
+
+    def test_strict_disables_claude(self):
+        self.assertFalse(self.cfg(privacy={"preset": "strict"})["privacy"]["claude_usage"])
+
+
+class TestConfig(unittest.TestCase):
+    def test_hard_limits_cannot_be_overridden(self):
+        with self.assertRaises(config.ConfigError):
+            config.load(None, overrides={"hard_limits": {"claude_transcript_content": True}}, user_config=None)
+
+    def test_audience_suggests_preset_and_overrides_win(self):
+        c = config.load(None, overrides={"person": {"audience": "social"}}, user_config=None)
+        self.assertEqual(c["privacy"]["preset"], "strict")
+        c = config.load(None, overrides={"person": {"audience": "social"}, "privacy": {"teammates": "first"}},
+                        user_config=None)
+        self.assertEqual(c["privacy"]["teammates"], "first")
+        self.assertEqual(c["privacy"]["repo_names"], "alias")
+
+    def test_validation(self):
+        for bad in ({"privacy": {"preset": "yolo"}}, {"brand": {"primary": "green"}},
+                    {"outputs": {"cards": ["nope"]}}, {"privacy": {"redact_patterns": ["("]}}):
+            with self.assertRaises(config.ConfigError):
+                config.load(None, overrides=bad, user_config=None)
+
+    def test_example_config_is_valid(self):
+        c = config.load(ROOT / "skills" / "wrapped" / "config.example.toml", user_config=None)
+        self.assertEqual(c["privacy"]["preset"], "standard")
+
+    def test_never_read(self):
+        for name in (".env", ".env.local", "prod.env", "id_rsa", "aws_credentials", "server.key"):
+            self.assertTrue(config.is_never_read(name), name)
+        self.assertFalse(config.is_never_read("README.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestAutoconfig(FixtureCase):
+    def test_project_folder_round_trip(self):
+        import autoconfig
+        for repo in (self.fx["transit"], self.fx["dashboards"]):
+            found = autoconfig.decode_project_folder(autoconfig.encode_project_folder(repo.resolve()))
+            self.assertIsNotNone(found)
+            self.assertTrue(found.samefile(repo))
+        self.assertIsNone(autoconfig.decode_project_folder("C--no-such-folder-anywhere-zzz"))
+
+    def test_detect_and_run_out_of_the_box(self):
+        import autoconfig
+        import datetime as dt
+        import run
+        home = self.tmp / "auto-home"
+        for repo in (self.fx["transit"], self.fx["dashboards"]):
+            (home / "projects" / autoconfig.encode_project_folder(repo.resolve())).mkdir(parents=True)
+        (home / "projects" / "C--gone-away").mkdir()
+        d = autoconfig.detect(home, today=dt.date(2026, 12, 4))
+        self.assertEqual([Path(r).name for r in d["repos"]], ["dashboards", "transit-pipeline"])
+        self.assertEqual((d["start"], d["end"]), ("2026-01-01", "2026-12-31"))
+        self.assertEqual(autoconfig.default_window(dt.date(2027, 1, 15)), ("2026-01-01", "2026-12-31"))
+        # the generated settings file loads, and the whole pipeline runs from it
+        out = self.tmp / "auto-out"
+        out.mkdir()
+        d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee")
+        (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
+        self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"])]), 0)
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        self.assertEqual(facts["git"]["totals"]["commits"], 11)
+        self.assertTrue((out / "wrapped.html").is_file())

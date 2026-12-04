@@ -1,0 +1,6 @@
+{
+  "milestones": ["Presented the ridership dashboard at the spring showcase"],
+  "glow_up": {"label": "Nightly ridership load time", "before": "40 min", "after": "6 min"},
+  "biggest_hit": {"title": "Ridership dashboard", "detail": "Launched in March and now used by the planning team every week."},
+  "principle": "Use SQL models over notebooks"
+}

@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+# outputs from running /wrapped locally: never commit real facts
+facts*.json
+answers.json
+wrapped.toml
+!skills/wrapped/config.example.toml
+out/
+*.mp4
+*.gif
+.env
+.env.*

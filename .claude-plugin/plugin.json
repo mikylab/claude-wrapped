@@ -1,0 +1,12 @@
+{
+  "name": "wrapped",
+  "description": "Your year as a Spotify Wrapped-style story, video, and a formal Year in Review PDF, built from your git commits and Claude Code usage. Privacy-first: metadata only, configurable presets.",
+  "version": "0.1.0",
+  "author": {
+    "name": "AUTHOR_NAME"
+  },
+  "homepage": "https://github.com/OWNER/claude-wrapped",
+  "repository": "https://github.com/OWNER/claude-wrapped",
+  "license": "MIT",
+  "keywords": ["wrapped", "year-in-review", "git", "recap", "productivity", "claude-code-usage"]
+}

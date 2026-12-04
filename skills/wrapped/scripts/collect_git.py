@@ -1,0 +1,359 @@
+"""Collect git facts for /wrapped. Read-only, stdlib only.
+
+Usage:
+  python collect_git.py --config wrapped.toml --out facts.git.json
+  python collect_git.py --config wrapped.toml --dry-run
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import datetime as dt
+import fnmatch
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path, PurePosixPath
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config as cfgmod  # noqa: E402
+
+RS, US, GS = "\x1e", "\x1f", "\x1d"
+LOG_FORMAT = f"{RS}%H{US}%aN{US}%aE{US}%aI{US}%s{US}%b{GS}"
+PR_RE = re.compile(r"(?:(?<=\s)|(?<=\()|^)#(\d{1,6})\b")
+CLAUDE_TRAILER_RE = re.compile(r"co-authored-by:\s*claude\b|noreply@anthropic\.com", re.I)
+CLAUDE_AUTHOR_RE = re.compile(r"noreply@anthropic\.com$", re.I)
+COAUTHOR_RE = re.compile(r"^co-authored-by:\s*(.+?)\s*<([^>]*)>", re.I | re.M)
+
+DOC_FILES = ["CHANGELOG.md", "CHANGELOG", "CHANGES.md", "README.md", "README", "CLAUDE.md"]
+DOC_DIRS = ["docs/adr", "docs/decisions", "adr", "decisions"]
+
+# Area ("genre") classification by path. First match wins.
+AREA_RULES: list[tuple[str, list[str]]] = [
+    ("Tests", ["test/*", "tests/*", "*/test/*", "*/tests/*", "test_*", "*_test.*", "*.test.*", "*.spec.*",
+               "*/test_*"]),
+    ("Docs", ["*.md", "*.rst", "*.txt", "docs/*", "*/docs/*"]),
+    ("CI & Config", [".github/*", "*.yml", "*.yaml", "*.toml", "*.ini", "*.cfg", "*.json", "Dockerfile",
+                     "*.lock", ".gitignore", "Makefile"]),
+    ("SQL & Data", ["*.sql", "*.dbt", "*/models/*.sql"]),
+    ("Notebooks", ["*.ipynb", "*.qmd", "*.Rmd"]),
+    ("Python", ["*.py"]),
+    ("R", ["*.R", "*.r"]),
+    ("Web & UI", ["*.html", "*.css", "*.scss", "*.js", "*.jsx", "*.ts", "*.tsx", "*.vue", "*.svelte"]),
+    ("Dashboards", ["*.pbix", "*.twb", "*.twbx", "*.lkml"]),
+]
+
+
+def git(repo: Path, *args: str, check: bool = True) -> str:
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed in {repo}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def classify(path: str) -> str:
+    p = path.replace("\\", "/")
+    name = PurePosixPath(p).name
+    for area, globs in AREA_RULES:
+        if any(fnmatch.fnmatch(p, g) or fnmatch.fnmatch(name, g) for g in globs):
+            return area
+    return "Other"
+
+
+def path_excluded(path: str, patterns: list[str]) -> bool:
+    p = path.replace("\\", "/")
+    return cfgmod.is_never_read(p) or any(fnmatch.fnmatch(p, g) for g in patterns)
+
+
+class Identity:
+    def __init__(self, names: list[str], emails: list[str]):
+        self.names = {n.strip().lower() for n in names if n.strip()}
+        self.emails = {e.strip().lower() for e in emails if e.strip()}
+        if not self.names and not self.emails:
+            raise ValueError("identity.names or identity.emails must list at least one value")
+
+    def matches(self, name: str, email: str) -> bool:
+        return name.strip().lower() in self.names or email.strip().lower() in self.emails
+
+
+def parse_window(cfg: dict):
+    w = cfg["window"]
+    if not w.get("start") or not w.get("end"):
+        raise ValueError("window.start and window.end are required (YYYY-MM-DD)")
+    start, end = dt.date.fromisoformat(str(w["start"])), dt.date.fromisoformat(str(w["end"]))
+    if end < start:
+        raise ValueError("window.end is before window.start")
+    tzname = w.get("timezone", "commit")
+    tz = None
+    if tzname not in ("commit", "", None):
+        import zoneinfo
+        tz = zoneinfo.ZoneInfo(tzname)
+    return start, end, tz
+
+
+def local_time(iso: str, tz) -> dt.datetime:
+    t = dt.datetime.fromisoformat(iso)
+    return t.astimezone(tz) if tz else t  # "commit" = the author's own clock
+
+
+def read_log(repo: Path) -> list[dict]:
+    out = git(repo, "log", "--all", "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}", "--name-only")
+    commits = []
+    for rec in out.split(RS)[1:]:
+        head, _, files = rec.partition(GS)
+        h, an, ae, ad, subj, body = (head.split(US) + [""] * 6)[:6]
+        commits.append({
+            "hash": h, "name": an, "email": ae, "date": ad, "subject": subj, "body": body,
+            "files": [f for f in files.strip().splitlines() if f.strip()],
+        })
+    return commits
+
+
+def display_person(name: str, mode: str, index: dict) -> str:
+    if mode == "full":
+        return name
+    if mode == "first":
+        return name.split()[0] if name.split() else name
+    if mode == "initials":
+        return "".join(w[0].upper() + "." for w in name.split() if w) or "?"
+    index.setdefault(name, f"Teammate {len(index) + 1}")
+    return index[name]
+
+
+def loose_ends(repo: Path, exclude_paths: list[str]) -> dict:
+    default = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).strip() or "HEAD"
+    branches = [b for b in git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").split() if b]
+    unmerged = git(repo, "branch", "--no-merged", default, "--format=%(refname:short)", check=False).split()
+    unpushed = 0
+    for b in branches:
+        up = git(repo, "rev-parse", "--abbrev-ref", f"{b}@{{upstream}}", check=False).strip()
+        if up:
+            unpushed += int(git(repo, "rev-list", "--count", f"{up}..{b}", check=False).strip() or 0)
+    status = git(repo, "status", "--porcelain", "--untracked-files=normal", check=False).splitlines()
+    dirty = [ln for ln in status if ln.strip() and not path_excluded(ln[3:].strip('"'), exclude_paths)]
+    return {"current_branch": default, "unmerged_branches": len(unmerged),
+            "unmerged_branch_names": unmerged, "unpushed_commits": unpushed,
+            "uncommitted_files": len(dirty)}
+
+
+def doc_summaries(repo: Path, exclude_paths: list[str], redact, max_lines: int = 12) -> dict:
+    """First heading + first paragraph of standard docs; ADR titles. Never opens hard-limit files."""
+    out: dict = {}
+    for name in DOC_FILES:
+        f = repo / name
+        if f.is_file() and not path_excluded(name, exclude_paths):
+            text = f.read_text(encoding="utf-8", errors="replace").splitlines()
+            key = name.split(".")[0].lower()
+            if key == "changelog":
+                out[key] = [redact(ln.strip()) for ln in text if ln.startswith(("## ", "- ", "* "))][:40]
+            else:
+                para, started = [], False
+                for ln in text:
+                    if ln.strip():
+                        para.append(ln.strip()); started = True
+                    elif started and len(para) > 1:
+                        break
+                    if len(para) >= max_lines:
+                        break
+                out[key] = redact(" ".join(para))
+    adrs = []
+    for d in DOC_DIRS:
+        dd = repo / d
+        if dd.is_dir():
+            for f in sorted(dd.glob("*.md")):
+                rel = f.relative_to(repo).as_posix()
+                if path_excluded(rel, exclude_paths):
+                    continue
+                first = next((ln.lstrip("# ").strip() for ln in
+                              f.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()), f.stem)
+                adrs.append(redact(first))
+    if adrs:
+        out["decisions"] = adrs
+    return out
+
+
+def collect(cfg: dict) -> dict:
+    ident = Identity(cfg["identity"]["names"], cfg["identity"]["emails"])
+    start, end, tz = parse_window(cfg)
+    priv = cfg["privacy"]
+    redact = cfgmod.redactor(cfg)
+    excl_repos = {cfgmod.expand(p) for p in cfg["repos"]["exclude"]}
+    excl_paths = cfg["repos"]["exclude_paths"]
+    teammate_index: dict = {}
+    spellings: dict[str, collections.Counter] = {}   # one person (by email) may commit under several names
+
+    def person_key(name: str, email: str) -> str:
+        key = email.strip().lower() or name.strip().lower()
+        spellings.setdefault(key, collections.Counter())[name.strip()] += 1
+        return key
+
+    aliases = {k.strip().lower(): v for k, v in cfg.get("teammates", {}).get("aliases", {}).items()}
+
+    def shown(key: str) -> str:
+        name = spellings[key].most_common(1)[0][0]
+        for candidate in (key, *spellings[key]):       # the person's email, then every name they commit under
+            if candidate.strip().lower() in aliases:
+                name = aliases[candidate.strip().lower()]
+                break
+        return display_person(name, priv["teammates"], teammate_index)
+
+    repos_out, skipped = [], []
+    all_mine: list[dict] = []
+    for i, raw in enumerate(cfg["repos"]["include"]):
+        path = Path(cfgmod.expand(raw))
+        if str(path) in excl_repos:
+            skipped.append({"repo": path.name, "reason": "excluded"}); continue
+        if not (path / ".git").exists():
+            skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
+        label = path.name if priv["repo_names"] == "real" else f"Project {chr(65 + len(repos_out))}"
+
+        mine, others = [], collections.Counter()
+        coauthors = collections.Counter()
+        claude_authored = 0
+        seen = set()
+        for c in read_log(path):
+            if c["hash"] in seen:
+                continue
+            seen.add(c["hash"])
+            t = local_time(c["date"], tz)
+            if not (start <= t.date() <= end):
+                continue
+            if ident.matches(c["name"], c["email"]):
+                files = [f for f in c["files"] if not path_excluded(f, excl_paths)]
+                areas = collections.Counter(classify(f) for f in files)
+                text = c["subject"] + "\n" + c["body"]
+                for n, e in COAUTHOR_RE.findall(c["body"]):
+                    if not CLAUDE_TRAILER_RE.search(f"co-authored-by: {n} <{e}>") and not ident.matches(n, e):
+                        coauthors[person_key(n, e)] += 1
+                mine.append({
+                    "t": t, "subject": c["subject"],
+                    "area": areas.most_common(1)[0][0] if areas else "Other",
+                    "touches_tests": areas.get("Tests", 0) > 0,
+                    "claude": bool(CLAUDE_TRAILER_RE.search(c["body"])),
+                    "refs": sorted({int(n) for n in PR_RE.findall(text)}),
+                })
+            elif CLAUDE_AUTHOR_RE.search(c["email"]) or c["name"].strip().lower() == "claude":
+                claude_authored += 1   # committed under Claude's own name: nobody's personal total
+            else:
+                others[person_key(c["name"], c["email"])] += 1
+
+        repo_fact = {
+            "label": label,
+            "mine": summarize(mine),
+            "_others": others, "_coauthors": coauthors,
+            "claude_authored_commits": claude_authored,
+        }
+        if priv["commit_subjects"] == "redacted":
+            repo_fact["subjects"] = [{"date": m["t"].date().isoformat(), "subject": redact(m["subject"])}
+                                     for m in sorted(mine, key=lambda m: m["t"])]
+        if priv["docs_summaries"]:
+            repo_fact["docs"] = doc_summaries(path, excl_paths, redact)
+        if priv["loose_ends"]:
+            repo_fact["loose_ends"] = loose_ends(path, excl_paths)
+        repos_out.append(repo_fact)
+        all_mine.extend(mine)
+
+    for r in repos_out:   # names are resolved last, once every spelling of each person has been seen
+        for field in ("others", "coauthors"):
+            merged = collections.Counter()
+            for key, k in r.pop("_" + field).items():
+                merged[shown(key)] += k
+            r[field] = [{"name": n, "commits": k} for n, k in merged.most_common()]
+
+    # people across repos: top collaborator = most commits by others in repos where I also committed
+    collab = collections.Counter()
+    for r in repos_out:
+        if r["mine"]["commits"]:
+            for o in r["others"]:
+                collab[o["name"]] += o["commits"]
+            for o in r["coauthors"]:
+                collab[o["name"]] += o["commits"]
+    if priv["teammates"] == "hidden":
+        collab = collections.Counter()
+
+    return {
+        "window": {"start": start.isoformat(), "end": end.isoformat(),
+                   "timezone": cfg["window"].get("timezone", "commit")},
+        "totals": summarize(all_mine),
+        "repos": sorted(repos_out, key=lambda r: -r["mine"]["commits"]),
+        "repo_count": sum(1 for r in repos_out if r["mine"]["commits"]),
+        "skipped_repos": skipped,
+        "top_collaborators": [{"name": n, "commits": k} for n, k in collab.most_common(5)],
+        "claude_authored_commits": sum(r["claude_authored_commits"] for r in repos_out),
+        "redactions": redact.count["n"],
+    }
+
+
+def summarize(mine: list[dict]) -> dict:
+    if not mine:
+        return {"commits": 0}
+    by_month = collections.Counter(m["t"].strftime("%Y-%m") for m in mine)
+    by_day = collections.Counter(m["t"].date().isoformat() for m in mine)
+    by_wd = collections.Counter(m["t"].strftime("%A") for m in mine)
+    by_hour = collections.Counter(m["t"].hour for m in mine)
+    areas = collections.Counter(m["area"] for m in mine)
+    n = len(mine)
+    days = sorted(dt.date.fromisoformat(d) for d in by_day)
+    streak = best = 1
+    for a, b in zip(days, days[1:]):
+        streak = streak + 1 if (b - a).days == 1 else 1
+        best = max(best, streak)
+    first, last = min(m["t"] for m in mine), max(m["t"] for m in mine)
+    bm, bd = by_month.most_common(1)[0], by_day.most_common(1)[0]
+    return {
+        "commits": n,
+        "first_commit": first.date().isoformat(),
+        "last_commit": last.date().isoformat(),
+        "active_days": len(by_day),
+        "longest_streak_days": best,
+        "busiest_month": {"month": bm[0], "commits": bm[1]},
+        "busiest_day": {"date": bd[0], "commits": bd[1]},
+        "by_month": dict(sorted(by_month.items())),
+        "by_day": dict(sorted(by_day.items())),
+        "by_weekday": dict(by_wd.most_common()),
+        "by_hour": {str(h): by_hour[h] for h in sorted(by_hour)},
+        "peak_hour": by_hour.most_common(1)[0][0],
+        "areas": [{"area": a, "commits": k, "share": round(k / n, 4)} for a, k in areas.most_common()],
+        "commits_touching_tests": sum(m["touches_tests"] for m in mine),
+        "test_commit_share": round(sum(m["touches_tests"] for m in mine) / n, 4),
+        "claude_assisted_commits": sum(m["claude"] for m in mine),
+        "refs": sorted({r for m in mine for r in m["refs"]}),
+    }
+
+
+def dry_run(cfg: dict) -> dict:
+    plan = {"repos": [], "fields_read": ["hash", "author name/email (for matching only)", "author date",
+                                          "subject", "body (for #refs and Co-authored-by only)",
+                                          "changed file paths (for areas only)"],
+            "never_read": cfgmod.HARD_LIMITS["never_read"]}
+    excl = {cfgmod.expand(p) for p in cfg["repos"]["exclude"]}
+    for raw in cfg["repos"]["include"]:
+        p = Path(cfgmod.expand(raw))
+        entry = {"repo": p.name, "git": (p / ".git").exists(), "excluded": str(p) in excl}
+        if cfg["privacy"]["docs_summaries"] and entry["git"]:
+            entry["doc_files"] = [n for n in DOC_FILES if (p / n).is_file()
+                                  and not path_excluded(n, cfg["repos"]["exclude_paths"])]
+        plan["repos"].append(entry)
+    return plan
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", default="wrapped.toml")
+    ap.add_argument("--out", default="facts.git.json")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    cfg = cfgmod.load(a.config)
+    if a.dry_run:
+        print(json.dumps(dry_run(cfg), indent=2))
+        return 0
+    facts = collect(cfg)
+    Path(a.out).write_text(json.dumps(facts, indent=2), encoding="utf-8")
+    print(f"wrote {a.out}: {facts['totals']['commits']} of your commits across {len(facts['repos'])} repos")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
