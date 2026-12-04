@@ -1,14 +1,14 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "claude-wrapped",
+  "name": "mikylab",
   "owner": {
-    "name": "AUTHOR_NAME"
+    "name": "Mikyla Bowen"
   },
   "plugins": [
     {
       "name": "wrapped",
       "source": "./",
-      "description": "Your year as a Wrapped-style story, video, and Year in Review PDF from git and Claude Code usage."
+      "description": "Your year of coding as a tap-through story page, from git and Claude Code usage."
     }
   ]
 }
