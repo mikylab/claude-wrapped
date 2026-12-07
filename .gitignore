@@ -7,6 +7,12 @@ answers.json
 wrapped.toml
 !skills/wrapped/config.example.toml
 out/
+# the page, card images, Year in Review and video, if an output folder is ever pointed inside the repo
+/wrapped.html
+/cards/
+review.md
+review.html
+review.pdf
 *.mp4
 *.gif
 .env

@@ -52,11 +52,19 @@ preset = "standard"          # strict | standard | open. Any setting below overr
 # redact_patterns = []       # extra regexes, added to the built-in ones (emails, 9-digit IDs, SSNs, tokens)
 
 [outputs]
-review  = true
+review  = true               # offer the Year in Review (review.md -> review.html + review.pdf); false = not offered
 wrapped = true
-video   = true
-cards = ["intro", "total", "projects", "genres", "busiest_month", "glow_up", "quality",
-         "claude", "collaborator", "biggest_hit", "tracklist", "persona", "summary"]
+video   = true               # offer the video (experimental); false = not offered
+card_images = true           # one 1080x1920 PNG per card in <output>/cards/, when a browser is installed
+browser = ""                 # path to Chrome, Edge or Chromium for the PDF and card images; empty = find one
+                             # (the WRAPPED_BROWSER environment variable does the same)
+# Cards on the page, in order. A card with no data is skipped, never filled in.
+cards = ["intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
+         "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
+         "tracklist", "persona", "summary"]
+
+[review]
+paper = "Letter"             # Letter | A4, the page size of the Year in Review PDF
 
 [brand]
 theme = "ember"              # ember (orange + violet, default) | forest (green + gold) | terminal | neon
@@ -69,7 +77,10 @@ font    = "Inter"            # body font if installed; falls back to the system 
 display_font = ""            # big type; empty = heavy condensed system font
 logo    = ""
 
-[video]
-seconds = 30
-music = true                 # original synthesized score, never existing songs
+[video]                      # experimental; needs Playwright and ffmpeg
+seconds = 30                 # 1 to 600
+music = true                 # original synthesized score, never existing songs; false = silent
 seed = 2026                  # same seed → identical video
+# The highlights. Cards that were skipped on the page drop out and the rest share the time.
+cards = ["intro", "total", "projects", "genres", "busiest_month", "clock", "claude", "instruments",
+         "persona", "summary"]

@@ -18,8 +18,9 @@ Anything else after `/wrapped` is a plain-language request: do what it asks with
 
 # /wrapped: your year, wrapped
 
-You turn a person's year of work into a Wrapped story page (and, in later versions, a short video and a formal Year
-in Review). Every number must come from `facts.json` or from the person's own words.
+You turn a person's year of work into a Wrapped story page with a PNG per card, and, when they ask, a formal Year in
+Review (HTML and PDF) and a short video (experimental). Every number must come from `facts.json` or from the
+person's own words.
 
 **It works out of the box.** Plain `/wrapped` detects everything and builds straight away, with no questions.
 Only stop to ask when detection reports `problems`, or when the person's own rules forbid you from running a step.
@@ -83,9 +84,14 @@ In either mode:
 python3 "${CLAUDE_SKILL_DIR}/scripts/run.py"
 ```
 
-One command: collects git and Claude Code facts, writes `facts.json`, builds `wrapped.html` and verifies every
-number on it. It prints counts only. Pass `--out-dir` if step 1 used a different folder. If it prints `FAILED` or
-`PROBLEM`, fix the cause and rerun; never hand over a page that didn't verify.
+One command: collects git and Claude Code facts, writes `facts.json`, builds `wrapped.html`, verifies every
+number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`. It prints counts only. Pass `--out-dir` if
+step 1 used a different folder, `--no-card-images` to skip the PNGs. If it prints `FAILED` or `PROBLEM`, fix the
+cause and rerun; never hand over a page that didn't verify.
+
+Card images use a Chrome, Edge or Chromium already installed (`outputs.browser` or `WRAPPED_BROWSER` points at a
+specific one). If none is found it prints one line saying so; that is not a failure, the page is fine. Never tell
+them to install a browser for this.
 
 ### 3. Attribution check (required, never skip, keep it short)
 
@@ -100,9 +106,13 @@ many commits by "others" under a name that looks like the person, point it out: 
 
 ### 4. Hand over, then offer extras
 
-Give the path to `wrapped.html` (open in a browser; `wrapped.html#5` opens on card 5) and list any skipped cards
-with what would fill them. Then offer, in one short list, the optional extras. Don't ask for them up front:
+Give the path to `wrapped.html` (open in a browser; `wrapped.html#5` opens on card 5), mention the card images in
+`<out>/cards/` if they were made, and list any skipped cards with what would fill them. Then offer, in one short
+list, the optional extras. Don't ask for them up front. Leave out the Year in Review if `outputs.review = false`
+and the video if `outputs.video = false`:
 
+- **A formal Year in Review** (step 5): a Markdown source, an HTML page and a PDF.
+- **A short video** (step 6, experimental).
 - **Three cards in their own words** (never write these yourself; suggest candidates from `facts.json` such as ADR
   titles, and let them choose). Save to `<out>/answers.json`, rerun step 2:
   ```json
@@ -121,15 +131,42 @@ Never edit numbers in `wrapped.html` by hand: change the settings or answers and
 
 ### 5. Year in Review (only if asked)
 
-The PDF builder is not shipped yet. If they want the formal review, ask for audience (manager, committee, team),
-teammates' full names and milestones git can't see, then write `<out>/review.md`: Year in Summary; Delivered This
-Year; one section per major project (what it is, key contributions, Impact, Status); optional R&D Highlights
-(question → what was tested → what was found); Professional Growth. First person, plain language, no inflated
-claims. Mark anything unconfirmed with ⚠ and list it at the end.
+Needs step 2 to have run. Ask for audience (manager, committee, team), teammates' full names and milestones git
+can't see.
 
-### 6. Video
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/build_review.py" --out-dir <out> --init
+```
 
-Not shipped yet. Say it's coming in a later version.
+`--init` writes the section headings to `<out>/review.md` (and keeps any `review.md` that already exists). Fill it
+in with the person: Year in Summary; Delivered This Year; one section per major project (what it is, key
+contributions, Impact, Status); optional R&D Highlights (question → what was tested → what was found); Professional
+Growth. First person, plain language, no inflated claims. Use only numbers from `facts.json` or their own words, and
+mark anything unconfirmed with ⚠ and list it at the end. Then build it:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/build_review.py" --out-dir <out>
+```
+
+This writes `review.html` and `review.pdf` (paper size from `review.paper`: `Letter` or `A4`), checks the numbers
+page against `facts.json`, and lists any number in the prose that is in neither `facts.json` nor `answers.json`:
+confirm each with the person or mark it unconfirmed, then rebuild. The PDF uses an installed Chrome, Edge or
+Chromium; with none found it says so in one line and `review.html` is still written (Print, then Save as PDF).
+Never write the prose for them unprompted, and never edit `review.html` by hand.
+
+### 6. Video (experimental)
+
+Only if they ask, and only if `outputs.video` is not `false`. Say plainly that it is experimental: it has rendered
+from the fictional sample data and its frames were checked, but it has not yet had a full watch-through.
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/build_video.py" --out-dir <out>
+```
+
+Writes `<out>/wrapped.mp4`: 1080x1920, `video.seconds` long (default 30), with an original synthesized score
+(`video.music = false` for silent), from the cards in `video.cards`. It needs Playwright and ffmpeg, which nothing
+else does. If either is missing the script prints the install steps (`pip install playwright && playwright install
+chromium`, and ffmpeg from ffmpeg.org): pass those on, and don't treat it as a failure of the rest.
 
 ### 7. Before you finish
 

@@ -2,13 +2,18 @@
 
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
-1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck: total commits, top projects, top "genres",
-   busiest month, top collaborator, your year with Claude, and more.
-2. **A short vertical video.** 1080×1920, ~30 s, with an original synthesized score.
-3. **A formal Year in Review.** An editable Markdown source plus a branded PDF, for a manager, a committee or your team.
+1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 20 cards, plus one 1080×1920 PNG per
+   card to share. See the sample: [`examples/sample_wrapped.html`](examples/sample_wrapped.html), built from
+   invented data.
+2. **A formal Year in Review.** An editable Markdown source (`review.md`) plus a branded HTML page and PDF, for a
+   manager, a committee or your team. You write the words; every number on it is checked against your facts.
+3. **A short vertical video (experimental).** 1080×1920, ~30 s, with an original synthesized score. It renders
+   from the fictional sample data and its frames have been checked, but it has not had a full watch-through
+   yet, so expect rough edges.
 
 Type `/wrapped` in Claude Code. It detects your name, repos and year, collects aggregate facts, builds the page,
-then **asks you to confirm attribution**. Every number comes from your data or your own words.
+then **asks you to confirm attribution**. Every number comes from your data or your own words. The Year in Review
+and the video are built only when you ask, so a plain `/wrapped` stays fast.
 
 | Command | What it does |
 |---|---|
@@ -16,8 +21,18 @@ then **asks you to confirm attribution**. Every number comes from your data or y
 | `/wrapped configure` | Change identities, repos, dates, privacy preset, theme or cards |
 | `/wrapped check` | Shows exactly what would be read, without reading it |
 
-> **Status:** the collectors, settings, Wrapped story page and number verifier work end to end. The Year in Review
-> PDF and the video are in progress.
+![A sample card: the clock card, built from invented data](examples/sample_card.png)
+
+## The cards
+
+In order, when there is data for them (a card with no data is skipped, never filled in): intro, total commits, top
+projects, top genres, busiest month, **clock** (when in the day and week you commit), **streak** (longest run of
+days, and your longest Claude Code sitting), glow-up, quality, your year with Claude, **instruments** (the tools
+Claude Code reached for most, by name only), **models** (your year split by model), **tokens** (Claude's output
+as novels or pages), **setup** (how many skills, agents and commands you have, counted, never listed),
+collaborator, biggest hit, **unreleased** (counts of unmerged branches, unpushed commits and uncommitted files),
+tracklist, persona and a summary. Cut or
+reorder them with `outputs.cards`.
 
 ## Themes
 
@@ -44,8 +59,14 @@ claude plugin install wrapped@mikylab
 or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wrapped`. Then type `/wrapped`
 (`/wrapped:wrapped` also works if another command already uses the name).
 
-Requirements: Python 3.11+ and git. For the PDF and video (optional): `pip install playwright && playwright install
-chromium`, plus [ffmpeg](https://ffmpeg.org/download.html).
+**Requirements.** The core `/wrapped` (facts, story page, number check) needs only Python 3.11+ and git.
+
+- **Card images and the Year in Review PDF** use a Chrome, Edge or Chromium already on your machine; nothing is
+  downloaded. If none is found you get a one-line note and the page and `review.html` are still built (open
+  `review.html` and use Print, then Save as PDF). To point at a specific browser, set `outputs.browser` or the
+  `WRAPPED_BROWSER` environment variable.
+- **The video (experimental)** also needs Playwright and [ffmpeg](https://ffmpeg.org/download.html):
+  `pip install playwright && playwright install chromium`.
 
 ## Privacy & settings
 
@@ -89,12 +110,33 @@ python $S/collect_claude.py --config wrapped.toml --out facts.claude.json
 python $S/merge_facts.py    --config wrapped.toml --out facts.json
 ```
 
+## Build the extras by hand
+
+`run.py` is the one command for the page: it writes `facts.json` and `wrapped.html` in the output folder
+(default `~/wrapped/<year>`), checks every number, and saves one PNG per card to `cards/` (skip with
+`--no-card-images` or `outputs.card_images = false`). The rest are separate commands, each taking the same
+`--out-dir`:
+
+```bash
+S=skills/wrapped/scripts
+python $S/run.py            --out-dir ~/wrapped/2026       # page + card images; --no-claude skips Claude usage
+python $S/export_cards.py   --out-dir ~/wrapped/2026       # card images again; --cards clock,streak for just some
+python $S/build_review.py   --out-dir ~/wrapped/2026 --init  # writes review.md headings; you add the words
+python $S/build_review.py   --out-dir ~/wrapped/2026       # review.md -> review.html + review.pdf
+python $S/build_video.py    --out-dir ~/wrapped/2026       # wrapped.mp4 (experimental)
+```
+
+Paper size for the PDF is `review.paper` (`Letter` or `A4`). The video uses `video.seconds`, `video.music`,
+`video.seed` and `video.cards`.
+
 ## Try it on fictional data
 
 ```bash
 python examples/make_fixtures.py /tmp/wrapped-demo      # an invented person, repos and ~/.claude
 python skills/wrapped/scripts/collect_git.py --config /tmp/wrapped-demo/wrapped.toml --out /tmp/wrapped-demo/facts.git.json
 ```
+
+`examples/sample_wrapped.html` and `examples/sample_card.png` were built this way, from invented data only.
 
 ## Development
 
