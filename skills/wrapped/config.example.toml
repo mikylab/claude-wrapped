@@ -41,7 +41,8 @@ exclude_paths = []           # paths inside repos never listed or summarised, e.
 # commit_subjects       "drop"      "redacted"
 # docs_summaries        false       true
 # loose_ends            false       true
-preset = "standard"          # strict | standard. Any setting below overrides the preset.
+# preset = "standard"        # strict | standard. Unset: person.audience picks it (social -> strict, else
+                             # standard). Any setting below overrides the preset.
 # claude_usage = true
 # claude_projects = { include = ["*"], exclude = ["*scratch*"] }
 # repo_names = "real"        # real | alias ("Project A", "Project B")

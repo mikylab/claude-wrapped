@@ -90,6 +90,20 @@ def shown(v) -> str:
     return "(unset)" if v is None else str(v)
 
 
+def _replaced(line: str, prefix: str, rest: str, literal: str) -> str:
+    """`line` as `prefix + literal`, keeping its trailing comment in the same column and its line ending."""
+    content = line.rstrip("\r\n")
+    ending = line[len(content):]
+    new = prefix + literal
+    comment = rest.lstrip()
+    if comment.startswith("#"):
+        column = len(content) - len(comment)
+        new += " " * max(1, column - len(new)) + comment
+    else:
+        new += rest
+    return new + ending
+
+
 def set_in_text(text: str, section: str, key: str, literal: str) -> str:
     """`text` with `key = literal` in [section]: the line replaced if it's there (its comment kept in the same
     column), else added under the section header, else a new section appended. Line endings are kept."""
@@ -98,10 +112,11 @@ def set_in_text(text: str, section: str, key: str, literal: str) -> str:
     eol = "\r\n" if "\r\n" in body else "\n"
     lines = body.splitlines(keepends=True)
     key_line = re.compile(rf"^(\s*{re.escape(key)}\s*=\s*){VALUE}(.*)$")
-    current, header_at = None, None
+    # a commented-out line such as `# preset = "standard"`, used when the section has no live line for the key
+    commented = re.compile(rf"^(\s*)#\s*({re.escape(key)}\s*=\s*){VALUE}(.*)$")
+    current, header_at, commented_at = None, None, None
     for i, line in enumerate(lines):
         content = line.rstrip("\r\n")
-        ending = line[len(content):]
         m = HEADER.match(content)
         if m:
             current = m.group(1)
@@ -111,18 +126,19 @@ def set_in_text(text: str, section: str, key: str, literal: str) -> str:
         if TABLE_ARRAY.match(content):
             current = None
             continue
-        m = key_line.match(content) if current == section else None
+        if current != section:
+            continue
+        m = key_line.match(content)
         if m:
-            prefix, old, rest = m.groups()
-            new = prefix + literal
-            comment = rest.lstrip()
-            if comment.startswith("#"):
-                column = len(prefix) + len(old) + len(rest) - len(comment)
-                new += " " * max(1, column - len(new)) + comment
-            else:
-                new += rest
-            lines[i] = new + ending
+            lines[i] = _replaced(line, m.group(1), m.group(3), literal)
             return bom + "".join(lines)
+        m = commented.match(content)
+        if m and commented_at is None:
+            commented_at = (i, m.group(1) + m.group(2), m.group(4))
+    if commented_at is not None:
+        i, prefix, rest = commented_at
+        lines[i] = _replaced(lines[i], prefix, rest, literal)
+        return bom + "".join(lines)
     added = f"{key} = {literal}{eol}"
     if header_at is not None:
         if not lines[header_at].endswith(("\n", "\r")):

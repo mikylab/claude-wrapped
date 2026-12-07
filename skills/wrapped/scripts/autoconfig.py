@@ -173,8 +173,8 @@ include = [
 exclude = []
 exclude_paths = []
 
-[privacy]
-preset = "standard"          # strict | standard
+[privacy]                    # with no preset, audience picks it: social -> strict, anything else -> standard
+# preset = "standard"        # strict | standard; uncomment (or /wrapped configure strict) to choose it yourself
 
 [brand]
 theme = "ember"              # ember | forest | terminal | neon

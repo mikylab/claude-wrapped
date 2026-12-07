@@ -60,7 +60,7 @@ class SettingsCase(unittest.TestCase):
 
     def test_open_is_no_longer_a_preset_but_old_files_still_load(self):
         original = self.rendered()
-        legacy = original.replace('preset = "standard"', 'preset = "open"    ', 1)
+        legacy = original.replace('# preset = "standard"', 'preset = "open"', 1)
         self.assertNotEqual(legacy, original)
         out = self.folder(legacy)
         self.assertEqual(self.load(out)["privacy"]["preset"], "standard")
@@ -88,12 +88,27 @@ class SettingsCase(unittest.TestCase):
         self.assertEqual(len(changed), 1, changed)
         self.assertTrue(changed[0][1].startswith('preset = "strict"'))
         self.assertIn("# strict | standard", changed[0][1])
-        self.assertEqual(changed[0][0].index("#"), changed[0][1].index("#"))   # comment stays in its column
+        self.assertTrue(changed[0][0].startswith('# preset = "standard"'))      # the commented line is used
+        self.assertEqual(changed[0][0].index("# strict"), changed[0][1].index("# strict"))   # comment keeps column
         self.assertEqual(self.load(out)["privacy"]["preset"], "strict")
         self.assertEqual(self.run_cli(out, "set", "preset", "standard")[0], 0)
-        self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"), original)
+        self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"),
+                         after.replace('preset = "strict"  ', 'preset = "standard"', 1))
         self.assertEqual(self.run_cli(out, "set", "preset", "strict")[0], 0)
         self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"), after)
+
+    def test_written_settings_leave_the_preset_to_the_audience(self):
+        original = self.rendered()
+        self.assertIn('# preset = "standard"', original)
+        self.assertEqual(self.load(self.folder(original))["privacy"]["preset"], "standard")
+        social = original.replace('audience = "team"', 'audience = "social"', 1)
+        out = self.folder(social)
+        self.assertEqual(self.load(out)["privacy"]["preset"], "strict")
+        code, text = self.run_cli(out, "show")
+        self.assertIn("strict (repo names as aliases", text)
+        # once a preset is set, it wins over the audience
+        self.assertEqual(self.run_cli(out, "set", "preset", "standard")[0], 0)
+        self.assertEqual(self.load(out)["privacy"]["preset"], "standard")
 
     def test_same_value_again_does_not_rewrite(self):
         out = self.folder(self.rendered())
