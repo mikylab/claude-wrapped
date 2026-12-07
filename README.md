@@ -2,12 +2,12 @@
 
 <img src="assets/icon.png" width="96" alt="The /wrapped icon: a cream gift tag with a terminal prompt on an orange field">
 
-**Status:** 0.2 is a beta, installed from GitHub (commands under [Install](#install)).
+**Status:** 0.3 is a beta, installed from GitHub (commands under [Install](#install)).
 
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
-1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 20 cards, plus one 1080×1920 PNG per
-   card to share. See the sample: [`examples/sample_wrapped.html`](examples/sample_wrapped.html), built from
+1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 21 cards, plus one 1080×1920 PNG per
+   card to share, and square images of your code personality and ideal teammate. See the sample: [`examples/sample_wrapped.html`](examples/sample_wrapped.html), built from
    invented data.
 2. **A formal Year in Review.** An editable Markdown source (`review.md`) plus a branded HTML page and PDF, for a
    manager, a committee or your team. You write the words; every number on it is checked against your facts.
@@ -27,7 +27,20 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 | `/wrapped video` | Makes the video (needs Playwright and ffmpeg) |
 | `/wrapped help` | Lists your settings and every command |
 
-![A sample card: the clock card, built from invented data](examples/sample_card.png)
+![A sample code personality card, the square image for posting: a Fresh Pipeline Builder, a hatchling in a hard hat, built from invented data](examples/sample_card.png)
+
+## What's new in 0.3
+
+- **Your code personality.** The persona card is now a holo trading card: an animal picked by how you work, wearing
+  gear for what you work on, coloured by when you work, with a 24-hour strip and five stat bars. See
+  [Your code personality](#your-code-personality).
+- **Your ideal teammate.** A new card right after it: the persona that fills your gaps, and why, with a number.
+- **Square images for posting.** `cards/persona-square.png` and `cards/teammate-square.png` (1080×1080) are made
+  for a Teams channel or chat.
+- The principle you give (`principle` in `answers.json`) moves to the summary card, so the card you post shows
+  only numbers.
+- `facts.json` is now schema 3: new totals `median_files_per_commit`, `commits_touching_docs`, `docs_commit_share`,
+  and a `persona` section. With an older `facts.json` the two persona cards are skipped; rerun to add them.
 
 ## What's new in 0.2.1
 
@@ -65,8 +78,35 @@ days, and your longest Claude Code sitting), glow-up, quality, your year with Cl
 Claude Code reached for most, by name only), **models** (your year split by model), **tokens** (Claude's output
 as novels or pages), **setup** (how many skills, agents and commands you have, counted, never listed),
 collaborator, biggest hit, **unreleased** (counts of unmerged branches, unpushed commits and uncommitted files),
-tracklist, persona and a summary. Cut or
+tracklist, **persona** (your code personality), **teammate** (your ideal teammate) and a summary. Cut or
 reorder them with `outputs.cards`.
+
+### Your code personality
+
+Three measures of how you work pick one of eight animals. They differ even between people who all work 9 to 5:
+
+| Measure | What it is | Cut-off |
+|---|---|---|
+| Rhythm | share of your commits on your busiest fifth of active days | bursty at 50% or more, else steady |
+| Range | share of your commits in your top repo | focused at 60% or more, else roaming |
+| Size | median files changed per commit | small at 2 or fewer, else big |
+
+| | focused, small | focused, big | roaming, small | roaming, big |
+|---|---|---|---|---|
+| **steady** | Methodical ant | Steady beaver | Busy bee | Unstoppable elephant |
+| **bursty** | Rapid-fire woodpecker | Feast-or-famine polar bear | Scurrying squirrel | Many-armed octopus |
+
+Fewer than 10 active days makes a Fresh hatchling. And one more is hidden. What you work on most (your top area)
+picks the gear and the second word of the title, e.g. a hard hat for a Pipeline Builder (Python) or a net for a
+Safety Netter (tests). When you commit most per hour picks the card's colours: early bird, nine-to-five, evening
+shift or night owl.
+
+Your **ideal teammate** is the opposite on all three measures, works the part of the day you use least, and loves
+what you touch least: tests if under 25% of your commits touch tests, else docs if under 10% touch docs, else a
+complement of your top area. Every number on both cards is verified like the rest. Neither card names a repo.
+
+`run.py` prints a `persona:` line with the three measures, so a team can sanity-check the cut-offs against each
+other's results.
 
 ## Themes
 

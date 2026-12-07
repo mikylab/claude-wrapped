@@ -111,7 +111,9 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/run.py"
 ```
 
 One command: collects git and Claude Code facts, writes `facts.json`, builds `wrapped.html`, verifies every
-number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`. It prints counts only. When the page
+number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`, plus `persona-square.png` and
+`teammate-square.png` (1080x1080). It prints counts only, and a `persona:` line with the animal and the three
+measures that picked it (share on busiest days, share in one repo, files per commit). When the page
 verifies it prints a `link:` line (a `file:///` URL) and opens the page in the default browser (`outputs.open =
 false`, or `--no-open` for one run, turns that off). Pass `--out-dir` if step 1 used a different folder,
 `--no-card-images` to skip the PNGs. If it prints `FAILED` or `PROBLEM`, fix the cause and rerun; never hand over a
@@ -137,7 +139,9 @@ many commits by "others" under a name that looks like the person, point it out: 
 Give the page as a clickable Markdown link built from the `link:` line, e.g. `[Open your Wrapped](file:///…/wrapped.html)`
 (say it has already opened in their browser, unless `outputs.open` is off, `--no-open` was passed, or it printed an
 `open:` line saying it couldn't; adding `#5` to the link opens on card 5).
-Give the folder path too, mention the card images in `<out>/cards/` if they were made, and list any skipped cards with what would fill them. Then offer, in one short
+Give the folder path too, mention the card images in `<out>/cards/` if they were made, and list any skipped cards with what would fill them.
+If the square images were made, say `persona-square.png` and `teammate-square.png` are the ones to post in a
+Teams channel or chat: they show numbers only, never a repo name or their principle. Then offer, in one short
 list, the optional extras. Don't ask for them up front. Leave out the Year in Review if `outputs.review = false`
 and the video if `outputs.video = false`:
 
