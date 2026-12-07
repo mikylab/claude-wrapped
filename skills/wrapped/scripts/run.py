@@ -32,6 +32,7 @@ def main(argv=None) -> int:
                     help="skip Claude Code usage for this run; no transcript file is opened")
     ap.add_argument("--no-card-images", action="store_true", help="skip the per-card PNGs for this run")
     a = ap.parse_args(argv)
+    cfgmod.safe_console()
     home = Path(cfgmod.expand(a.claude_home))
     out = Path(cfgmod.expand(a.out_dir or f"~/wrapped/{autoconfig.default_window()[0][:4]}"))
     target = out / "wrapped.toml"

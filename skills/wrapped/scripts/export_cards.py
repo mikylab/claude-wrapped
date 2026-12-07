@@ -49,6 +49,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--cards", default="", help="comma-separated card keys; default is every card on the page")
     a = ap.parse_args(argv)
+    cfgmod.safe_console()
     out = Path(cfgmod.expand(a.out_dir))
     page = out / "wrapped.html"
     if not page.is_file():

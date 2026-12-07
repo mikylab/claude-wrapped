@@ -9,6 +9,7 @@ import copy
 import fnmatch
 import os
 import re
+import sys
 import tomllib
 from pathlib import Path
 
@@ -205,6 +206,16 @@ def redactor(cfg: dict):
 
     redact.count = counter  # type: ignore[attr-defined]
     return redact
+
+
+def safe_console() -> None:
+    """Never crash on print: a console that cannot show a character (cp1252 on Windows) gets a '?' instead."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (ValueError, OSError):
+                pass
 
 
 def expand(path: str) -> str:
