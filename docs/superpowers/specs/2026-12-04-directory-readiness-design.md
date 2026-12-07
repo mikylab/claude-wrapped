@@ -117,6 +117,7 @@ Considered for how the PDF and video get rendered:
   is touched. Card changes land on a beat, not necessarily on a bar line.
 - The video is a release gate for 0.2.0: it is listed in the README only once it has been rendered from the
   fixtures on this machine and watched. If that cannot happen, the README labels it experimental.
+  Amended 2026-12-07: the owner reviewed the video and chose to ship it without the experimental label.
 - The video shows only what the verified page shows; `build_video.py` refuses to run if `verify` fails.
 
 ### 4. New cards

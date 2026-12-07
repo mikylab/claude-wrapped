@@ -12,7 +12,8 @@
 name = ""
 role = ""
 team = ""
-audience = "team"            # manager | committee | team | social   (social suggests the strict preset)
+audience = "team"            # manager | committee | team | social
+                             # (social picks the strict preset, but only when privacy.preset is not set)
 
 [window]
 start = "2026-01-01"
@@ -53,8 +54,8 @@ preset = "standard"          # strict | standard. Any setting below overrides th
 
 [outputs]
 review  = true               # offer the Year in Review (review.md -> review.html + review.pdf); false = not offered
-wrapped = true
-video   = true               # offer the video (experimental); false = not offered
+wrapped = true               # not read in 0.2: the page is always built
+video   = true               # offer the video (needs Playwright and ffmpeg); false = not offered
 card_images = true           # one 1080x1920 PNG per card in <output>/cards/, when a browser is installed
 open = true                  # open wrapped.html (and wrapped.mp4) after a build; --no-open skips it once
 browser = ""                 # path to Chrome, Edge or Chromium for the PDF and card images; empty = find one
@@ -76,12 +77,13 @@ theme = "ember"              # ember (orange + violet, default) | forest (green 
 # paper   = "#F6EDE0"        # the light field
 font    = "Inter"            # body font if installed; falls back to the system font
 display_font = ""            # big type; empty = heavy condensed system font
-logo    = ""
+logo    = ""                 # not used in 0.2
 
-[video]                      # experimental; needs Playwright and ffmpeg
-seconds = 30                 # 1 to 600; the video runs exactly this long, to the frame (1/30 s)
+[video]                      # needs Playwright and ffmpeg
+seconds = 30                 # 1 to 600; the video runs this long, to the frame (1/30 s). Each card gets a whole
+                             # number of beats; if no tempo fits, the nearest length that does is used, and it says so
 music = true                 # original synthesized score, never existing songs; false = silent
-seed = 2026                  # same seed → identical video
+seed = 2026                  # same seed → same score
 # The highlights. Cards that were skipped on the page drop out and the rest share the time.
 cards = ["intro", "total", "projects", "genres", "busiest_month", "clock", "claude", "instruments",
          "persona", "summary"]

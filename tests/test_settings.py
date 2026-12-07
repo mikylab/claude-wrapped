@@ -187,6 +187,7 @@ class SettingsCase(unittest.TestCase):
                        "ember", "Letter", "30", "Commands", "/wrapped configure <name> <value>", "/wrapped check",
                        "/wrapped video", "/wrapped help", "video-seconds"):
             self.assertIn(needle, text)
+        self.assertNotIn("experimental", text)
         for name in ("transit-pipeline", "dashboards"):
             self.assertNotIn(name, text)
         self.assertTrue(text.replace(out.as_posix(), "").isascii())

@@ -199,7 +199,7 @@ def commands(target: Path) -> list[str]:
             "  /wrapped configure <name> <value>   change one setting now, without building:",
             *rows,
             "  /wrapped check                      show what would be read, build nothing",
-            "  /wrapped video                      make the video (experimental)",
+            "  /wrapped video                      make the video (needs Playwright and ffmpeg)",
             "  /wrapped help                       this list",
             f"Everything else (repos, identities, window, cards, colours): edit {target.as_posix()}",
             "  (every option is described in config.example.toml in the plugin folder)"]

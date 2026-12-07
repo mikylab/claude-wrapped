@@ -2,6 +2,8 @@
 
 <img src="assets/icon.png" width="96" alt="The /wrapped icon: a cream gift tag with a terminal prompt on an orange field">
 
+**Status:** 0.2 is a beta, installed from GitHub (commands under [Install](#install)).
+
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
 1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 20 cards, plus one 1080×1920 PNG per
@@ -9,9 +11,8 @@ Your year of work, wrapped. A Claude Code plugin that turns your git history and
    invented data.
 2. **A formal Year in Review.** An editable Markdown source (`review.md`) plus a branded HTML page and PDF, for a
    manager, a committee or your team. You write the words; every number on it is checked against your facts.
-3. **A short vertical video (experimental).** 1080×1920, ~30 s, with an original synthesized score. It renders
-   from the fictional sample data and its frames have been checked, but it has not had a full watch-through
-   yet, so expect rough edges.
+3. **A short vertical video.** 1080×1920, 30 s by default, of the highlight cards, with an original synthesized
+   score.
 
 Type `/wrapped` in Claude Code. It detects your name, repos and year, collects aggregate facts, builds the page,
 then **asks you to confirm attribution**. Every number comes from your data or your own words. The Year in Review
@@ -19,14 +20,26 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 
 | Command | What it does |
 |---|---|
-| `/wrapped` | Detects everything and builds your Wrapped, no questions |
-| `/wrapped configure` | Change identities, repos, dates, privacy preset, theme or cards |
-| `/wrapped configure <name> <value>` | Changes one setting at once, e.g. `/wrapped configure strict` or `theme neon` |
+| `/wrapped` | Detects everything and builds your Wrapped, no questions, then opens it |
+| `/wrapped configure` | Change identities, repos, dates, privacy preset, theme or cards, in a short conversation |
+| `/wrapped configure <name> <value>` | Changes one setting at once, without building, e.g. `/wrapped configure strict` or `theme neon`. Names: `preset`, `theme`, `open`, `card-images`, `paper`, `video-seconds`, `music` |
 | `/wrapped check` | Shows exactly what would be read, without reading it |
-| `/wrapped video` | Makes the video (experimental; needs Playwright and ffmpeg) |
+| `/wrapped video` | Makes the video (needs Playwright and ffmpeg) |
 | `/wrapped help` | Lists your settings and every command |
 
 ![A sample card: the clock card, built from invented data](examples/sample_card.png)
+
+## What's new in 0.2
+
+- Seven new cards: clock, streak, instruments, models, tokens, setup and unreleased.
+- One 1080×1920 PNG per card, saved to `cards/`.
+- The Year in Review: `review.md` you write, built into an HTML page and a PDF.
+- The video, made with `/wrapped video`.
+- The page opens in your browser after a build, and a `link:` line points to it.
+- Quick commands: `/wrapped configure <name> <value>`, `/wrapped help` and `/wrapped video`.
+- Two privacy presets, `strict` and `standard`. A settings file that says `open` loads as `standard`.
+- A plugin icon.
+- The plugin's own scripts run without a permission prompt (see [Permissions and your own rules](#permissions-and-your-own-rules)).
 
 ## The cards
 
@@ -61,8 +74,8 @@ claude plugin marketplace add mikylab/claude-wrapped
 claude plugin install wrapped@mikylab
 ```
 
-or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wrapped`. Then type `/wrapped`
-(`/wrapped:wrapped` also works if another command already uses the name).
+or inside Claude Code: `/plugin marketplace add mikylab/claude-wrapped`, then `/plugin install wrapped@mikylab`.
+Then type `/wrapped` (`/wrapped:wrapped` also works if another command already uses the name).
 
 **Requirements.** The core `/wrapped` (facts, story page, number check) needs only Python 3.11+ and git.
 
@@ -70,10 +83,21 @@ or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wra
   downloaded. If none is found you get a one-line note and the page and `review.html` are still built (open
   `review.html` and use Print, then Save as PDF). To point at a specific browser, set `outputs.browser` or the
   `WRAPPED_BROWSER` environment variable.
-- **The video (experimental)** also needs Playwright and [ffmpeg](https://ffmpeg.org/download.html):
+- **The video** also needs Playwright and [ffmpeg](https://ffmpeg.org/download.html):
   `pip install playwright` (then `python -m playwright install chromium` only if you have no Chrome or Edge), and
   ffmpeg via `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS) or `sudo apt install ffmpeg`
-  (Linux, or your system's package manager).
+  (Linux, or your system's package manager). If either is missing, `/wrapped video` prints these steps and
+  nothing else is affected. `WRAPPED_FFMPEG` can point at a specific ffmpeg.
+
+## Permissions and your own rules
+
+While `/wrapped` runs, its own scripts (detect, settings, build, Year in Review, video) run without a permission
+prompt. `/wrapped check` runs the two collectors, which may still ask. Your own deny rules, hooks and CLAUDE.md
+rules always win over this.
+
+If your rules stop Claude from reading Claude Code session files, Claude won't work around them. It gives you the
+one command to run yourself (it starts with `!`) and carries on from its output. Or leave Claude usage out: set
+`privacy.claude_usage = false` in `wrapped.toml`, or use the `strict` preset.
 
 ## Privacy & settings
 
@@ -102,7 +126,8 @@ or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wra
 Switch with `/wrapped configure strict` or `/wrapped configure standard`. (0.1 also had an `open` preset that was
 identical to `standard`; a settings file that still says `open` loads as `standard`.)
 
-Picking the "social" audience suggests `strict`. Settings live in `~/.claude/wrapped/config.toml` (your defaults)
+`person.audience = "social"` picks `strict` when no preset is set (the settings file `/wrapped` writes sets
+`standard`, so change the preset itself). Settings live in `~/.claude/wrapped/config.toml` (your defaults)
 and `<output>/wrapped.toml` (one run). See
 [`skills/wrapped/config.example.toml`](skills/wrapped/config.example.toml) for every option.
 
@@ -134,7 +159,7 @@ python $S/run.py            --out-dir ~/wrapped/2026       # page + card images;
 python $S/export_cards.py   --out-dir ~/wrapped/2026       # card images again; --cards clock,streak for just some
 python $S/build_review.py   --out-dir ~/wrapped/2026 --init  # writes review.md headings; you add the words
 python $S/build_review.py   --out-dir ~/wrapped/2026       # review.md -> review.html + review.pdf
-python $S/build_video.py    --out-dir ~/wrapped/2026       # wrapped.mp4 (experimental); --no-open
+python $S/build_video.py    --out-dir ~/wrapped/2026       # wrapped.mp4 + a link: line; --no-open
 python $S/settings.py       --out-dir ~/wrapped/2026 show  # settings and commands; set preset strict changes one
 ```
 
