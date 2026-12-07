@@ -159,9 +159,10 @@ body {
 .stat b { display: block; font-size: 17cqw; color: var(--pop); font-variant-numeric: tabular-nums; }
 .stat span { font-size: 3.8cqw; font-weight: 650; }
 .stat.wide { grid-column: 1 / -1; }
-.stats.single { grid-template-columns: 1fr; gap: 5cqw; }
-.stats.single .stat { display: grid; grid-template-columns: 30cqw 1fr; align-items: baseline; column-gap: 4cqw; }
-.stats.single .stat span { font-size: 5cqw; }
+.stats.single { grid-template-columns: 1fr; gap: 7cqw; }
+.stats.single .stat { display: flex; align-items: baseline; gap: 5cqw; }
+.stats.single .stat b { font-size: 24cqw; min-width: 20cqw; }
+.stats.single .stat span { font-size: 5.6cqw; }
 .stat.wide b { font-size: 13cqw; text-transform: uppercase; }
 
 /* ---------- chrome: progress + buttons ---------- */
@@ -206,6 +207,18 @@ body {
 .card.is-active .card-body > :nth-child(2) { animation-delay: .08s; }
 .card.is-active .card-body > :nth-child(3) { animation-delay: .16s; }
 .card.is-active .card-body > :nth-child(n+4) { animation-delay: .24s; }
+
+/* ---------- film mode: one full-bleed card, entrances scrubbed by --film-t (see wrapped.js) ---------- */
+.film body { --w: 100vw; }
+.film .progress, .film .nav { display: none; }
+.film .deck { display: block; position: fixed; inset: 0; height: auto; padding: 0; overflow: hidden; }
+.film .card { position: absolute; inset: 0; width: 100vw; height: 100vh; border-radius: 0; opacity: 1;
+  visibility: hidden; transition: none; }
+.film .card.is-active { visibility: visible; }
+.film .card.is-active .card-body > * { animation-play-state: paused; animation-delay: calc(0s - var(--film-t, 60s)); }
+.film .card.is-active .card-body > :nth-child(2) { animation-delay: calc(.08s - var(--film-t, 60s)); }
+.film .card.is-active .card-body > :nth-child(3) { animation-delay: calc(.16s - var(--film-t, 60s)); }
+.film .card.is-active .card-body > :nth-child(n+4) { animation-delay: calc(.24s - var(--film-t, 60s)); }
 
 @media (prefers-reduced-motion: reduce) {
   .card.is-active .card-body > * { animation: none; }

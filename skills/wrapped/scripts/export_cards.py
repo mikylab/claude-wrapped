@@ -1,0 +1,68 @@
+"""Save each card of the Wrapped page as a 1080x1920 PNG, using a browser already on the machine.
+
+Usage:
+  python export_cards.py --out-dir ~/wrapped/2026 [--cards intro,summary]
+Writes <out>/cards/NN-key.png. The numbers on the images are the page's own, so run verify.py (or run.py) first.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import browser as browsermod  # noqa: E402
+import config as cfgmod  # noqa: E402
+
+WIDTH, HEIGHT = 1080, 1920
+
+
+def card_keys(page: str) -> list[str]:
+    """The cards that were built into this page, in order."""
+    return re.findall(r'<section class="[^"]*" data-card="([a-z_]+)"', page)
+
+
+def export(page: Path, out_dir: Path, browser: str, keys: list[str] | None = None) -> list[Path]:
+    """Screenshot the page's film mode once per card. Returns the images written, in card order."""
+    page = Path(page).resolve()
+    built = card_keys(page.read_text(encoding="utf-8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if keys is None:
+        for old in out_dir.glob("[0-9][0-9]-*.png"):   # cards cut since the last run should not linger
+            old.unlink()
+    jobs = [(out_dir / f"{n:02d}-{key}.png", f"{page.as_uri()}?film=1&cards={key}&t=60")
+            for n, key in enumerate(built, 1) if keys is None or key in keys]
+
+    def shoot(job) -> Path | None:
+        png, url = job
+        ok = browsermod.screenshot(browser, url, png, WIDTH, HEIGHT)
+        return png if ok and browsermod.png_size(png) == (WIDTH, HEIGHT) else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        return [p for p in pool.map(shoot, jobs) if p]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--cards", default="", help="comma-separated card keys; default is every card on the page")
+    a = ap.parse_args(argv)
+    out = Path(cfgmod.expand(a.out_dir))
+    page = out / "wrapped.html"
+    if not page.is_file():
+        print(f"no wrapped.html in {out.as_posix()}: run run.py first")
+        return 1
+    cfg = cfgmod.load(out / "wrapped.toml")
+    found = browsermod.find_browser(cfg)
+    if not found:
+        print("no Chrome, Edge or Chromium found, so no card images (set outputs.browser to point at one)")
+        return 1
+    made = export(page, out / "cards", found, [k for k in a.cards.split(",") if k] or None)
+    print(f"cards:    {len(made)} images in {(out / 'cards').as_posix()}")
+    return 0 if made else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

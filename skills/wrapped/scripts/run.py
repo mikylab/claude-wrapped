@@ -1,4 +1,4 @@
-"""One command: settings -> collect -> facts.json -> wrapped.html -> verify.
+"""One command: settings -> collect -> facts.json -> wrapped.html -> verify -> card images.
 
 Usage:
   python run.py [--out-dir ~/wrapped/2026] [--claude-home ~/.claude]
@@ -14,7 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autoconfig  # noqa: E402
+import browser as browsermod  # noqa: E402
 import build_wrapped  # noqa: E402
+import export_cards  # noqa: E402
 import collect_claude  # noqa: E402
 import collect_git  # noqa: E402
 import config as cfgmod  # noqa: E402
@@ -28,6 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--claude-home", default=str(Path.home() / ".claude"))
     ap.add_argument("--no-claude", action="store_true",
                     help="skip Claude Code usage for this run; no transcript file is opened")
+    ap.add_argument("--no-card-images", action="store_true", help="skip the per-card PNGs for this run")
     a = ap.parse_args(argv)
     home = Path(cfgmod.expand(a.claude_home))
     out = Path(cfgmod.expand(a.out_dir or f"~/wrapped/{autoconfig.default_window()[0][:4]}"))
@@ -59,6 +62,14 @@ def main(argv=None) -> int:
         print("PROBLEM", line)
     print(f"page:     {(out / 'wrapped.html').as_posix()} ({sum(r['built'] for r in report)} cards, "
           f"{result['claims']} numbers checked, {'OK' if result['ok'] else 'FAILED'})")
+    if result["ok"] and cfg["outputs"]["card_images"] and not a.no_card_images:
+        found = browsermod.find_browser(cfg)
+        if found:
+            made = export_cards.export(out / "wrapped.html", out / "cards", found)
+            print(f"cards:    {len(made)} images in {(out / 'cards').as_posix()}"
+                  if made else "cards:    the browser could not save card images; the page itself is fine")
+        else:
+            print("cards:    no Chrome, Edge or Chromium found, so no card images (the page itself is fine)")
     return 0 if result["ok"] else 1
 
 

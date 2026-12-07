@@ -327,7 +327,8 @@ class TestAutoconfig(FixtureCase):
         out.mkdir()
         d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee")
         (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
-        self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"])]), 0)
+        self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]),
+                                   "--no-card-images"]), 0)
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
         self.assertEqual(facts["git"]["totals"]["commits"], 11)
         self.assertTrue((out / "wrapped.html").is_file())

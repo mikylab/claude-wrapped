@@ -77,6 +77,31 @@
       el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + "px";
     }
   });
+  // Film mode (wrapped.html?film=1): one full-bleed card, no chrome, and time set from outside.
+  //   &cards=a,b   only these cards, in this order      &per=3   seconds each card is shown
+  //   &t=1.5       open at this time
+  // __film(t) puts the page in its exact state at second t. Entrances are scrubbed, never played,
+  // so the same t always gives the same picture: that is what the video and the card images are made from.
+  const params = new URLSearchParams(location.search);
+  if (params.has("film")) {
+    root.classList.add("film");
+    const want = (params.get("cards") || "").split(",").filter(Boolean);
+    const reel = want.length ? want.map((k) => cards.find((c) => c.dataset.card === k)).filter(Boolean) : cards;
+    cards.forEach((c) => { if (!reel.includes(c)) c.remove(); });
+    const per = Math.max(0.1, parseFloat(params.get("per")) || 3);
+    window.__film = (t) => {
+      t = Math.max(0, Number(t) || 0);
+      const i = Math.min(reel.length - 1, Math.floor(t / per + 1e-9));
+      reel.forEach((c, n) => c.classList.toggle("is-active", n === i));
+      root.style.setProperty("--film-t", (t - i * per).toFixed(4) + "s");
+      return reel[i] ? reel[i].dataset.card : null;
+    };
+    fitAll();
+    window.__film(params.get("t"));
+    window.__filmReady = true;
+    return;
+  }
+
   fitAll();
   addEventListener("resize", () => { fitAll(); go(target, true); });
 
