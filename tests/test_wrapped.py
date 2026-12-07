@@ -100,51 +100,59 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("Evening shift", self.card(page, "persona"))
         self.assertIn("5 pm to 9 pm", self.card(page, "clock"))
 
-    def bars(self, card):
+    @staticmethod
+    def plain(card):
+        """The card's visible words, tags removed, so a sentence can be checked whole."""
         import re
-        return re.findall(r'<div class="bar"><span>([^<]*)</span>', card)
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", card))
 
-    def test_persona_card_shows_animal_title_and_verified_bars(self):
+    def test_persona_card_explains_each_measure_in_plain_words(self):
         page, _, facts, answers = self.make()
         card = self.card(page, "persona")
         self.assertIn("Methodical", card)
         self.assertIn("Pipeline Builder", card)
         self.assertIn('class="holo"', card)
         self.assertIn("<title>An ant in a hard hat</title>", card)
-        self.assertEqual(self.bars(card), ["Steady", "Focused", "Small", "Tests", "Claude"])
-        # the card says why it's an ant, in words, and what each bar measures
         self.assertIn("Steady pace, one main repo, small commits.", card)
-        for caption in ("on busiest days", "in main repo", "file per commit"):
-            self.assertIn(caption, card)
-        for shown in ("33%", "83%", "1", "17%", "8%"):
-            self.assertIn(f"<b>{shown}</b>", card)
+        text = self.plain(card)
+        # each trait, the number that earned it, and the cut-off, as one sentence anyone can follow
+        for sentence in ("Steady. Your busiest fifth of days held 33% of your commits. Bursty starts at 50%.",
+                         "Focused. 83% of your commits were in one repo. Focused starts at 60%.",
+                         "Small. You typically change 1 file per commit. Small is 2 or fewer."):
+            self.assertIn(sentence, text)
+        # only what explains the animal: no tests or Claude stats on this card
+        self.assertNotIn("Claude", text)
+        self.assertNotIn("tests", text.lower())
         self.assertIn("2026", card)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
-    def test_persona_drops_claude_bar_under_strict(self):
-        page, _, facts, answers = self.make(privacy={"preset": "strict"})
-        card = self.card(page, "persona")
-        self.assertEqual(len(self.bars(card)), 4)
-        self.assertNotIn("<span>Claude</span>", card)
-        self.assertTrue(verify.verify(page, facts, answers)["ok"])
-
-    def test_persona_bar_is_docs_for_a_safety_netter(self):
+    def test_persona_wording_follows_the_other_side_of_each_cut_off(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)
-        facts["persona"]["area"] = "Tests"
+        facts["persona"].update(style={"rhythm": "bursty", "range": "roaming", "size": "big"},
+                                rhythm_share=0.62, range_share=0.4, files_per_commit=3.5)
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
-        self.assertIn("<span>Docs</span>", self.card(page, "persona"))
+        text = self.plain(self.card(page, "persona"))
+        for sentence in ("Bursty. Your busiest fifth of days held 62% of your commits. Bursty starts at 50%.",
+                         "Roaming. 40% of your commits were in one repo. Focused starts at 60%.",
+                         "Big. You typically change 3.5 files per commit. Small is 2 or fewer."):
+            self.assertIn(sentence, text)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
-    def test_teammate_card_reason_uses_a_verified_number(self):
+    def test_persona_card_builds_under_strict(self):
+        page, _, facts, answers = self.make(privacy={"preset": "strict"})
+        self.assertIn("Focused starts at", self.plain(self.card(page, "persona")))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_teammate_is_named_by_what_they_bring(self):
         import re
         page, _, facts, answers = self.make()
         card = self.card(page, "teammate")
-        self.assertIn("Many-armed", card)
-        self.assertIn("Safety Netter", card)
-        self.assertIn("Big bursts, many repos, big commits.", card)
-        self.assertIn("Brings the tests: yours touch tests", card)
-        self.assertIn("17%", card)
+        text = self.plain(card)
+        self.assertIn("The Tester", text)
+        self.assertNotIn("Many-armed", text)
+        self.assertIn("You: small, steady changes in one repo.", text)
+        self.assertIn("Them: big, bursty changes across many repos, and they love tests (yours: 17%).", text)
         claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
         self.assertIn(("teammate", "persona.teammate.value", "17%"),
                       {(c["card"], c["path"], c["shown"]) for c in claims})
@@ -153,10 +161,13 @@ class WrappedCase(unittest.TestCase):
     def test_teammate_complement_reason_quotes_your_top_area(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)
-        facts["persona"]["teammate"].update(reason="complement", value=None)
+        facts["persona"]["teammate"].update(area="CI & Config", noun="Systems Tuner", gear="wrench",
+                                            reason="complement", value=None)
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
-        card = self.card(page, "teammate")
-        self.assertIn("Brings Tests to your Python", card)
+        text = self.plain(self.card(page, "teammate"))
+        self.assertIn("The Systems Tuner", text)
+        share = round(facts["persona"]["area_share"] * 100)
+        self.assertIn(f"and they bring CI &amp; Config (you: {share}% Python).", text)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_hatchling_says_it_is_new(self):
@@ -179,6 +190,9 @@ class WrappedCase(unittest.TestCase):
         page, _, facts, answers = self.make()
         self.assertIn("<b>83%</b>", self.card(page, "persona"))
         tampered = page.replace("<b>83%</b>", "<b>93%</b>", 1)
+        self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
+        tampered = page.replace("Focused starts at <b>60%</b>", "Focused starts at <b>70%</b>", 1)
+        self.assertNotEqual(tampered, page)
         self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
         facts = copy.deepcopy(facts)
         facts["persona"]["range_share"] = 0.5

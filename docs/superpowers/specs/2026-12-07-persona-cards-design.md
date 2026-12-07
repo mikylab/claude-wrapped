@@ -233,3 +233,9 @@ verified number.
   it earned (Steady/Bursty, Focused/Roaming, Small/Big) plus a short caption, and one line under the title reads
   e.g. "Steady pace, one main repo, small commits." (the cat's reads "On the line on all three: impossible to
   sort."). The teammate's why line moves inside its card, which is now full size.
+- 2026-12-07 (Mikyla's second review: "49% on busiest days, what does that even mean?"): **plain words.** The
+  bars become one sentence per trait with your number and the cut-off, e.g. "**Steady.** Your busiest fifth of
+  days held 33% of your commits. Bursty starts at 50%." The cut-offs travel in the facts (`persona.cutoffs`) so
+  they're verified like every other number. The tests-touched and Claude-assisted stats leave the persona card.
+  The teammate is **named by what they bring** ("The Tester", "The Documenter", else "The" + the area's noun)
+  instead of a style word + noun that could echo yours, and reads "You: … / Them: …".

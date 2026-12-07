@@ -180,13 +180,11 @@ body {
   font-style: normal; font-size: 3.1cqw; font-weight: 750; color: var(--hl); }
 .day24 .first em { left: 0; translate: none; }
 .day24 .last em { left: auto; right: 0; translate: none; }
-.holo-bars { display: grid; gap: 1.8cqw; font-size: 3.6cqw; font-weight: 650; }
-.bar { display: grid; grid-template-columns: 17cqw 26cqw 1fr 10.7cqw; align-items: center; gap: 2cqw; white-space: nowrap; }
-.bar i { height: 1.9cqw; border-radius: 1cqw; background: var(--soft); }
-.bar i::after { content: ""; display: block; height: 100%; width: calc(var(--v) * 100%); border-radius: inherit;
-  background: var(--ink); opacity: .85; }
-.bar b { text-align: right; font-variant-numeric: tabular-nums; }
-.bar small { font-size: 3cqw; font-weight: 500; opacity: .75; overflow: hidden; }
+/* the three measures as sentences: trait word, the number that earned it, then the cut-off in quieter type */
+.traits { list-style: none; margin: 0 !important; padding: 0; display: grid; gap: 2.2cqw; font-size: 3.5cqw; line-height: 1.3; }
+.trait > b:first-child { font-family: var(--font-display); font-stretch: 75%; font-weight: 800; font-size: 4.6cqw;
+  text-transform: uppercase; margin-right: .6cqw; }
+.trait span { opacity: .72; }
 .holo-why { font-size: 4.2cqw; font-weight: 650; line-height: 1.2; margin-top: 2.4cqw !important; color: var(--hl); }
 
 /* square images (film mode with &square=1, 1080x1080, for posting): the holo on the left, words on the right */

@@ -148,6 +148,7 @@ def choose(git: dict) -> dict | None:
                   "size": "small" if small else "big"},
         "rhythm_share": rhythm_share, "range_share": range_share, "files_per_commit": files,
         "claude_share": round((t.get("claude_assisted_commits") or 0) / commits, 4),
+        "cutoffs": {"bursty": BURSTY, "focused": FOCUSED, "small_files": SMALL_FILES},   # quoted on the card
         "part": part["key"], "peak_hour": peak, **_area_fields(area), "area_share": top_area["share"],
         "teammate": {"animal": mate, "word": STYLE_WORD[mate], "part": parts[mate_part]["key"],
                      **_area_fields(mate_area), "reason": reason, "value": value},

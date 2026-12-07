@@ -49,7 +49,6 @@ TRAIT = {
     "small": ("Small", "small commits"), "big": ("Big", "big commits"),
 }
 CAT_LINE = "On the line on all three: impossible to sort."
-FILES_BAR_MAX = 6          # the files-per-commit bar is full at this many files
 e = html.escape
 
 
@@ -553,9 +552,31 @@ def day_strip(K: Claims) -> str:
             f'{K.show("persona.peak_hour", "hour12")}.</p>')
 
 
-def _bar(name: str, shown: str, v: float, caption: str) -> str:
-    return (f'<div class="bar"><span>{e(name)}</span><small>{e(caption)}</small>'
-            f'<i style="--v:{max(0.0, min(v, 1.0)):.3f}"></i><b>{shown}</b></div>')
+def _traits(K: Claims, p: dict) -> str:
+    """The three measures that picked the animal, each as a sentence with its number and its cut-off."""
+    s, c = p["style"], "persona.cutoffs"
+    quote = K.has(c + ".bursty")       # persona facts written before 0.3's cut-offs were stored just skip them
+    files = K.show("persona.files_per_commit", "decimal1")
+    rows = [
+        (s["rhythm"], f'Your busiest fifth of days held <b>{K.show("persona.rhythm_share", "pct")}</b> of your commits.',
+         f'Bursty starts at <b>{K.show(c + ".bursty", "pct")}</b>.' if quote else ""),
+        (s["range"], f'<b>{K.show("persona.range_share", "pct")}</b> of your commits were in one repo.',
+         f'Focused starts at <b>{K.show(c + ".focused", "pct")}</b>.' if quote else ""),
+        (s["size"], f'You typically change <b>{files}</b> {plural(p["files_per_commit"], "file")} per commit.',
+         f'Small is <b>{K.show(c + ".small_files")}</b> or fewer.' if quote else ""),
+    ]
+    items = "".join(f'<li class="trait"><b>{TRAIT[k][0]}.</b> {said} <span>{cut}</span></li>' for k, said, cut in rows)
+    return f'<ul class="traits">{items}</ul>'
+
+
+def _changes(rhythm: str, range_: str, size: str) -> str:
+    """"small, steady changes in one repo" from the three measures."""
+    where = "in one repo" if range_ == "focused" else "across many repos"
+    return f"{size}, {rhythm} changes {where}"
+
+
+# the teammate is named by what they bring; areas not listed here use "The" + the area's noun
+TEAMMATE_TITLE = {"Tests": "The Tester", "Docs": "The Documenter"}
 
 
 def _style_line(style: dict) -> str:
@@ -569,20 +590,6 @@ def card_persona(K: Claims):
         return None, why
     p = K.get("persona")
     s = p["style"]
-    # a Safety Netter's tests bar would always be full, so theirs shows docs instead
-    touch, share = (("Docs", "git.totals.docs_commit_share") if p["area"] == "Tests"
-                    else ("Tests", "git.totals.test_commit_share"))
-    files = K.show("persona.files_per_commit", "decimal1")
-    bars = [
-        _bar(TRAIT[s["rhythm"]][0], K.show("persona.rhythm_share", "pct"), p["rhythm_share"],
-             "on busiest days"),
-        _bar(TRAIT[s["range"]][0], K.show("persona.range_share", "pct"), p["range_share"], "in main repo"),
-        _bar(TRAIT[s["size"]][0], files, p["files_per_commit"] / FILES_BAR_MAX,
-             f'{plural(p["files_per_commit"], "file")} per commit'),
-        _bar(touch, K.show(share, "pct"), K.get(share), "commits touching"),
-    ]
-    if not K.get("claude.disabled") and K.get("persona.claude_share") is not None:
-        bars.append(_bar("Claude", K.show("persona.claude_share", "pct"), p["claude_share"], "co-wrote"))
     if p["animal"] == personamod.CAT[0]:
         why = e(CAT_LINE)
     elif p["animal"] == personamod.HATCHLING[0]:
@@ -595,7 +602,7 @@ def card_persona(K: Claims):
 <p class="holo-why">{why}</p>
 <div class="holo-art">{_figure(p)}</div>
 {day_strip(K)}
-<div class="holo-bars">{"".join(bars)}</div>'''
+{_traits(K, p)}'''
     return f'''<p class="say">Your code personality</p>
 {_holo(p["part"], inner)}''', None
 
@@ -603,22 +610,27 @@ def card_persona(K: Claims):
 def card_teammate(K: Claims):
     if (why := _no_persona(K)) is not None:
         return None, why
-    t = K.get("persona.teammate")
+    p = K.get("persona")
+    t = p["teammate"]
+    s = p["style"]
+    you = ("right on the line on all three" if p["animal"] == personamod.CAT[0]
+           else _changes(s["rhythm"], s["range"], s["size"]))
+    if t["reason"] in ("tests", "docs"):
+        brings = f'they love {t["reason"]} (yours: {K.show("persona.teammate.value", "pct")})'
+    else:
+        brings = (f'they bring {e(t["area"])} (you: {K.show("persona.area_share", "pct")} '
+                  f'{e(K.show("persona.area", "text"))})')
     flags = {v[0]: k for k, v in personamod.ANIMALS.items()}.get(t["animal"])
-    who = ""
     if flags:
         bursty, focused, small = flags
-        who = _style_line({"rhythm": "bursty" if bursty else "steady", "range": "focused" if focused else "roaming",
-                           "size": "small" if small else "big"}) + " "
-    if t["reason"] in ("tests", "docs"):
-        because = (f'Brings the {t["reason"]}: yours touch {t["reason"]} '
-                   f'{K.show("persona.teammate.value", "pct")} of the time.')
+        them = (_changes("bursty" if bursty else "steady", "focused" if focused else "roaming",
+                         "small" if small else "big") + f", and {brings}")
     else:
-        because = (f'Brings {e(t["area"])} to your {e(K.show("persona.area", "text"))} '
-                   f'({K.show("persona.area_share", "pct")} of your commits).')
+        them = brings
+    title = TEAMMATE_TITLE.get(t["area"], f'The {t["noun"]}')
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[t["part"]])}</span><span>Ideal teammate</span></p>
-{_title(t["word"], t["noun"], 10.7, 149)}
-<p class="holo-why">{who}{because}</p>
+<h2 class="display holo-name" style="--size:{size_for(title, 10.7, 149)}">{e(title)}</h2>
+<p class="holo-why">You: {e(you)}.<br>Them: {them}.</p>
 <div class="holo-art">{_figure(t)}</div>'''
     return f'''<p class="say">Your ideal teammate</p>
 {_holo(t["part"], inner)}''', None

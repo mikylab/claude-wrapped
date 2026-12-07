@@ -244,7 +244,7 @@ class TestCardImages(OutputCase):
         import re
         self.assertNotIn(".why", self.page)
         teammate = re.search(r'data-card="teammate".*?</section>', self.page, re.S).group(0)
-        self.assertRegex(teammate, r'(?s)class="holo-in">.*class="holo-why">[^<]*Brings')
+        self.assertRegex(teammate, r'(?s)class="holo-in">.*class="holo-why">You: [^<]*<br>Them: ')
 
     def test_card_keys_come_from_the_page(self):
         import export_cards

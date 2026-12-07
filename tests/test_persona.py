@@ -210,6 +210,9 @@ class TestTeammate(unittest.TestCase):
         self.assertEqual(p["part"], "night")
         self.assertEqual(p["peak_hour"], 22)
 
+    def test_cut_offs_are_in_the_facts_so_the_card_can_quote_them(self):
+        self.assertEqual(persona.choose(facts())["cutoffs"], {"bursty": 0.5, "focused": 0.6, "small_files": 2})
+
     def test_claude_share_is_co_written_commits_over_commits(self):
         f = facts(repos=(40,))
         f["totals"]["claude_assisted_commits"] = 6
