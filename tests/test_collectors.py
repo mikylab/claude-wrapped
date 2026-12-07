@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills" / "wrapped" / "scripts"))
@@ -209,6 +210,111 @@ class TestGitCollector(FixtureCase):
                                                 capture_output=True, text=True).stdout)
         self.assertEqual(head, subprocess.run(["git", "-C", str(self.fx["transit"]), "rev-parse", "HEAD"],
                                               capture_output=True, text=True).stdout)
+
+
+class TestFailuresAreFriendly(FixtureCase):
+    def fake_git(self, fail):
+        """subprocess.run for collect_git that calls `fail(args)` first: it may raise or return a result."""
+        real = subprocess.run
+
+        def run(args, *a, **kw):
+            got = fail(args)
+            return got if got is not None else real(args, *a, **kw)
+        return mock.patch.object(collect_git.subprocess, "run", side_effect=run)
+
+    def only(self, *repos):
+        return {"repos": {"include": [r.as_posix() for r in repos], "exclude": []}}
+
+    def test_a_repo_git_cannot_read_is_skipped_not_fatal(self):
+        f = self.git_facts(**self.only(self.fx["broken"], self.fx["transit"]))
+        self.assertEqual(f["totals"]["commits"], 9)
+        self.assertEqual(f["skipped_repos"], [{"repo": "broken", "reason": "git could not read it"}])
+
+    def test_dubious_ownership_is_a_skip_reason(self):
+        transit = str(self.fx["transit"])
+
+        def fail(args):
+            if transit in args:
+                return subprocess.CompletedProcess(args, 128, "", f"fatal: detected dubious ownership in "
+                                                                  f"repository at '{transit}'\n")
+        with self.fake_git(fail):
+            f = self.git_facts(**self.only(self.fx["transit"], self.fx["dashboards"]))
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(f["skipped_repos"], [{"repo": "transit-pipeline", "reason":
+                                               "git refused it: owned by another user (see git safe.directory)"}])
+
+    def test_a_slow_repo_is_skipped(self):
+        def fail(args):
+            if "log" in args and str(self.fx["transit"]) in args:
+                raise subprocess.TimeoutExpired(args, 1)
+        with self.fake_git(fail):
+            f = self.git_facts(**self.only(self.fx["transit"], self.fx["dashboards"]))
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(f["skipped_repos"], [{"repo": "transit-pipeline", "reason": "git took too long"}])
+
+    def test_git_log_is_limited_to_the_window(self):
+        calls = []
+        with self.fake_git(lambda args: calls.append(list(args))):
+            self.git_facts(**self.only(self.fx["transit"]))
+        log = next(c for c in calls if "log" in c)
+        self.assertIn("--since=2025-12-30", log)
+
+    def run_main(self, out: Path, *extra: str) -> tuple[int, str]:
+        import contextlib
+        import io
+        import run
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = run.main(["--out-dir", str(out), "--no-claude", "--no-card-images", "--no-open", *extra])
+        return code, buf.getvalue()
+
+    def settings_folder(self, name: str, text: str) -> Path:
+        out = self.tmp / name
+        out.mkdir()
+        (out / "wrapped.toml").write_text(text, encoding="utf-8")
+        return out
+
+    def good_toml(self) -> str:
+        import autoconfig
+        return autoconfig.render_toml({"name": "Jordan Lee", "names": ["Jordan Lee", "jlee"], "emails": [],
+                                       "repos": [self.fx["transit"].as_posix()], "start": "2026-01-01",
+                                       "end": "2026-12-31"})
+
+    def assert_one_line(self, code: int, text: str, *needles: str):
+        self.assertNotEqual(code, 0, text)
+        self.assertNotIn("Traceback", text)
+        lines = [ln for ln in text.splitlines() if not ln.startswith("settings: using")]
+        self.assertEqual(len(lines), 1, text)
+        for n in needles:
+            self.assertIn(n, text)
+
+    def test_run_reports_config_problems_in_one_line(self):
+        cases = {
+            "bad-theme": (self.good_toml().replace('theme = "ember"', 'theme = "pink"'), "brand.theme"),
+            "bad-toml": (self.good_toml() + "\n[[[\n", "wrapped.toml"),
+            "no-identity": (self.good_toml().replace('names = ["Jordan Lee", "jlee"]', "names = []"), "identity"),
+            "bad-date": (self.good_toml().replace('start = "2026-01-01"', 'start = "2026-13-01"'), "window"),
+            "bad-zone": (self.good_toml().replace('timezone = "commit"', 'timezone = "Mars/Olympus_Mons"'),
+                         "tzdata"),
+        }
+        for name, (text, needle) in cases.items():
+            with self.subTest(name):
+                self.assert_one_line(*self.run_main(self.settings_folder(name, text)), needle)
+
+    def test_unknown_timezone_is_a_config_error(self):
+        with self.assertRaises(config.ConfigError) as cm:
+            collect_git.parse_window(self.cfg(window={"timezone": "Mars/Olympus_Mons"}))
+        self.assertIn("pip install tzdata", str(cm.exception))
+        self.assertIn('timezone = "commit"', str(cm.exception))
+
+    def test_missing_git_is_one_clear_line(self):
+        def fail(args):
+            if args and args[0] == "git":
+                raise FileNotFoundError(2, "No such file or directory")
+        out = self.settings_folder("no-git", self.good_toml())
+        with self.fake_git(fail):
+            code, text = self.run_main(out)
+        self.assert_one_line(code, text, "git was not found")
 
 
 class TestClaudeCollector(FixtureCase):

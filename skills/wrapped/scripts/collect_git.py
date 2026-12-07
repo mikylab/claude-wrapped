@@ -75,11 +75,34 @@ def clock_facts(mine: list[dict]) -> dict | None:
             "top_weekday": {"day": day, "commits": k}}
 
 
+GIT_TIMEOUT = 600   # seconds for one git command; a repo that takes longer is skipped, not waited on forever
+
+
+class GitError(RuntimeError):
+    """git failed on one repo. The message is a short skip reason that never names the repo."""
+
+
+class GitNotFound(cfgmod.ConfigError):
+    """git itself is missing: nothing can be collected."""
+
+
+def skip_reason(stderr: str) -> str:
+    if "dubious ownership" in stderr:
+        return "git refused it: owned by another user (see git safe.directory)"
+    return "git could not read it"
+
+
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+    try:
+        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
+    except FileNotFoundError:
+        raise GitNotFound("git was not found. Install Git (https://git-scm.com) so that `git --version` works in "
+                          "a terminal, then run /wrapped again") from None
+    except subprocess.TimeoutExpired:
+        raise GitError("git took too long") from None
     if check and r.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed in {repo}: {r.stderr.strip()}")
+        raise GitError(skip_reason(r.stderr))
     return r.stdout
 
 
@@ -102,7 +125,8 @@ class Identity:
         self.names = {n.strip().lower() for n in names if n.strip()}
         self.emails = {e.strip().lower() for e in emails if e.strip()}
         if not self.names and not self.emails:
-            raise ValueError("identity.names or identity.emails must list at least one value")
+            raise cfgmod.ConfigError("identity.names or identity.emails must list at least one value: "
+                                     "the names and emails you commit under")
 
     def matches(self, name: str, email: str) -> bool:
         return name.strip().lower() in self.names or email.strip().lower() in self.emails
@@ -111,15 +135,25 @@ class Identity:
 def parse_window(cfg: dict):
     w = cfg["window"]
     if not w.get("start") or not w.get("end"):
-        raise ValueError("window.start and window.end are required (YYYY-MM-DD)")
-    start, end = dt.date.fromisoformat(str(w["start"])), dt.date.fromisoformat(str(w["end"]))
+        raise cfgmod.ConfigError("window.start and window.end are required (YYYY-MM-DD)")
+    try:
+        start, end = dt.date.fromisoformat(str(w["start"])), dt.date.fromisoformat(str(w["end"]))
+    except ValueError:
+        raise cfgmod.ConfigError(f"window.start and window.end must be dates like 2026-01-01, got "
+                                 f"{str(w['start'])!r} and {str(w['end'])!r}") from None
     if end < start:
-        raise ValueError("window.end is before window.start")
+        raise cfgmod.ConfigError("window.end is before window.start")
     tzname = w.get("timezone", "commit")
     tz = None
     if tzname not in ("commit", "", None):
         import zoneinfo
-        tz = zoneinfo.ZoneInfo(tzname)
+        try:
+            tz = zoneinfo.ZoneInfo(str(tzname))
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            # Python from python.org on Windows has no time zone database of its own
+            raise cfgmod.ConfigError(f"window.timezone {str(tzname)!r} is not a time zone this Python knows. "
+                                     f"Check the name (like \"America/Denver\"), run `pip install tzdata`, or "
+                                     f"set timezone = \"commit\"") from None
     return start, end, tz
 
 
@@ -141,8 +175,13 @@ def history_refs(repo: Path) -> list[str]:
     return ["--branches", "--remotes", "--tags", *(["HEAD"] if head else [])]
 
 
-def read_log(repo: Path) -> list[dict]:
-    out = git(repo, "log", *history_refs(repo), "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}",
+def read_log(repo: Path, since: dt.date | None = None) -> list[dict]:
+    """Commits on every branch, remote branch and tag. `since` stops git walking history older than the window,
+    which matters in huge repos. It goes by commit date, which is never before the author date the window is
+    checked against, so nothing in the window is lost. There is no --until: it would not save any walking, and a
+    commit rebased after the window would be lost."""
+    limit = [f"--since={since.isoformat()}"] if since else []
+    out = git(repo, "log", *history_refs(repo), *limit, "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}",
               "--name-only")
     commits = []
     for rec in out.split(RS)[1:]:
@@ -243,29 +282,19 @@ def collect(cfg: dict) -> dict:
                 break
         return display_person(name, priv["teammates"], teammate_index)
 
-    repos_out, skipped = [], []
-    all_mine: list[dict] = []
+    since = start - dt.timedelta(days=2)    # margin for time zones: the window is checked per commit below
     seen: set[str] = set()          # across the whole run: a commit counts under the first repo listed that has it
-    seen_dirs: set[str] = set()     # a worktree or a second listing of one repository is read once
-    for i, raw in enumerate(cfg["repos"]["include"]):
-        path = Path(cfgmod.expand(raw))
-        if str(path) in excl_repos:
-            skipped.append({"repo": path.name, "reason": "excluded"}); continue
-        if not (path / ".git").exists():
-            skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
-        shared = common_dir(path)
-        if shared in seen_dirs:
-            skipped.append({"repo": path.name, "reason": "same repository as one listed earlier"}); continue
-        seen_dirs.add(shared)
-        label = path.name if priv["repo_names"] == "real" else f"Project {chr(65 + len(repos_out))}"
 
+    def read_repo(path: Path) -> tuple[dict, list[dict], set[str]]:
+        """One repo's facts, its commits by the person, and the hashes it read. Changes nothing outside."""
         mine, others = [], collections.Counter()
         coauthors = collections.Counter()
         claude_authored = 0
-        for c in read_log(path):
-            if c["hash"] in seen:
+        hashes: set[str] = set()
+        for c in read_log(path, since):
+            if c["hash"] in seen or c["hash"] in hashes:
                 continue
-            seen.add(c["hash"])
+            hashes.add(c["hash"])
             t = local_time(c["date"], tz)
             if not (start <= t.date() <= end):
                 continue
@@ -289,7 +318,6 @@ def collect(cfg: dict) -> dict:
                 others[person_key(c["name"], c["email"])] += 1
 
         repo_fact = {
-            "label": label,
             "mine": summarize(mine),
             "_others": others, "_coauthors": coauthors,
             "claude_authored_commits": claude_authored,
@@ -301,7 +329,30 @@ def collect(cfg: dict) -> dict:
             repo_fact["docs"] = doc_summaries(path, excl_paths, redact)
         if priv["loose_ends"]:
             repo_fact["loose_ends"] = loose_ends(path, excl_paths)
-        repos_out.append(repo_fact)
+        return repo_fact, mine, hashes
+
+    repos_out, skipped = [], []
+    all_mine: list[dict] = []
+    seen_dirs: set[str] = set()     # a worktree or a second listing of one repository is read once
+    for raw in cfg["repos"]["include"]:
+        path = Path(cfgmod.expand(raw))
+        if str(path) in excl_repos:
+            skipped.append({"repo": path.name, "reason": "excluded"}); continue
+        if not (path / ".git").exists():
+            skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
+        try:
+            shared = common_dir(path)
+            if shared in seen_dirs:
+                skipped.append({"repo": path.name, "reason": "same repository as one listed earlier"}); continue
+            repo_fact, mine, hashes = read_repo(path)
+        except GitError as exc:        # one unreadable repo is noted and left out; the rest still count
+            skipped.append({"repo": path.name, "reason": str(exc)}); continue
+        except OSError:
+            skipped.append({"repo": path.name, "reason": "could not read it"}); continue
+        seen_dirs.add(shared)
+        seen |= hashes
+        label = path.name if priv["repo_names"] == "real" else f"Project {chr(65 + len(repos_out))}"
+        repos_out.append({"label": label, **repo_fact})
         all_mine.extend(mine)
 
     for r in repos_out:   # names are resolved last, once every spelling of each person has been seen

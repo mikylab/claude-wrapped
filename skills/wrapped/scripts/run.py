@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -24,6 +25,21 @@ import merge_facts  # noqa: E402
 import verify  # noqa: E402
 
 
+def problem(exc: Exception, target: Path) -> str | None:
+    """One line for the person about a settings or setup problem, or None for anything unexpected."""
+    first = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+    where = target.as_posix()
+    if isinstance(exc, collect_git.GitNotFound):
+        return first
+    if isinstance(exc, tomllib.TOMLDecodeError):
+        return f"{where} is not valid TOML ({first}); fix it, or delete it to start again with detected defaults"
+    if isinstance(exc, (cfgmod.ConfigError, ValueError)):
+        return f"{first} (in {where}; fix it there or run /wrapped configure)"
+    if isinstance(exc, OSError):
+        return f"could not read or write {exc.filename or where}: {exc.strerror or first}"
+    return None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", default="")
@@ -36,13 +52,20 @@ def main(argv=None) -> int:
     cfgmod.safe_console()
     home = Path(cfgmod.expand(a.claude_home))
     out = Path(cfgmod.expand(a.out_dir)) if a.out_dir else autoconfig.default_out_dir()
-    target, wrote = autoconfig.ensure_settings(out, home)
-    print(f"settings: wrote {target.as_posix()} with detected defaults" if wrote
-          else f"settings: using {target.as_posix()}")
-    cfg = cfgmod.load(target, overrides={"privacy": {"claude_usage": False}} if a.no_claude else None)
-
-    git = collect_git.collect(cfg)
-    claude = collect_claude.collect(cfg, home) if cfg["privacy"]["claude_usage"] else None
+    target = out / "wrapped.toml"
+    try:
+        target, wrote = autoconfig.ensure_settings(out, home)
+        print(f"settings: wrote {target.as_posix()} with detected defaults" if wrote
+              else f"settings: using {target.as_posix()}")
+        cfg = cfgmod.load(target, overrides={"privacy": {"claude_usage": False}} if a.no_claude else None)
+        git = collect_git.collect(cfg)
+        claude = collect_claude.collect(cfg, home) if cfg["privacy"]["claude_usage"] else None
+    except Exception as exc:  # noqa: BLE001 - only the expected kinds get a friendly line; the rest re-raise
+        line = problem(exc, target)
+        if line is None:
+            raise
+        print(f"problem:  {line}")
+        return 2
     facts = merge_facts.merge(cfg, git, claude)
     (out / "facts.json").write_text(json.dumps(facts, indent=2), encoding="utf-8")
     print(f"facts:    {git['totals']['commits']} commits by you in {git['repo_count']} of {len(git['repos'])} repos"
