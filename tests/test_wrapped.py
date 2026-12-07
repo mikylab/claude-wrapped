@@ -218,5 +218,36 @@ class WrappedCase(unittest.TestCase):
                 self.assertGreaterEqual(build_wrapped.contrast(f["bg"], f["pop"]), 2.8, f"{theme}/{name} pop")
 
 
+class SkillPermissionsCase(unittest.TestCase):
+    """allowed-tools must pre-approve only this plugin's own scripts, and every one SKILL.md runs."""
+
+    SKILL = ROOT / "skills" / "wrapped" / "SKILL.md"
+    RULE = r'Bash\((python3?) "\$\{CLAUDE_SKILL_DIR\}/scripts/([a-z_]+\.py)" \*\)'
+
+    def _parts(self):
+        import re
+        text = self.SKILL.read_text(encoding="utf-8")
+        _, head, body = text.split("---\n", 2)
+        rules = re.findall(r"^\s+- (.+)$", head.split("allowed-tools:", 1)[1], re.M)
+        return re, rules, body
+
+    def test_every_rule_is_one_of_our_scripts_and_nothing_else(self):
+        re, rules, _ = self._parts()
+        self.assertTrue(rules)
+        for rule in rules:
+            m = re.fullmatch(self.RULE, rule)
+            self.assertIsNotNone(m, f"unexpected allowed-tools rule: {rule}")
+            self.assertTrue((ROOT / "skills" / "wrapped" / "scripts" / m.group(2)).is_file(), rule)
+
+    def test_every_script_command_in_the_body_is_covered(self):
+        re, rules, body = self._parts()
+        allowed = {re.fullmatch(self.RULE, r).groups() for r in rules}
+        run = set(re.findall(r'(python3?) "\$\{CLAUDE_SKILL_DIR\}/scripts/([a-z_]+\.py)"', body))
+        self.assertTrue(run)
+        for interp, script in run:
+            self.assertIn(("python3", script), allowed, script)
+            self.assertIn(("python", script), allowed, script)
+
+
 if __name__ == "__main__":
     unittest.main()

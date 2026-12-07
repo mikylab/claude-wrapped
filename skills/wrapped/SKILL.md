@@ -2,6 +2,15 @@
 name: wrapped
 description: Use when someone wants a recap of their year of work (a Spotify Wrapped-style story page and video, and/or a formal Year in Review PDF) built from their git commits and Claude Code usage, or types /wrapped.
 argument-hint: "[configure | check]"
+allowed-tools:
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/autoconfig.py" *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/autoconfig.py" *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/run.py" *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/run.py" *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/build_review.py" *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/build_review.py" *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/build_video.py" *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/build_video.py" *)
 ---
 
 The person typed: `/wrapped $ARGUMENTS`
