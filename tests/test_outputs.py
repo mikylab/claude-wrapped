@@ -208,6 +208,21 @@ class TestCardImages(OutputCase):
         self.assertEqual(len(keys), 20)
         self.assertEqual(keys[:2], ["intro", "total"])
 
+    def test_deck_script_keys_motion_and_empty_deck(self):
+        script = self.page.split("<script>")[-1]
+        # Space on a focused button presses it, and a focused field keeps its keys: the deck stands aside first
+        self.assertIn('e.target.closest("button, a, input, textarea, select")', script)
+        keydown = script[script.index('addEventListener("keydown"'):]
+        self.assertLess(keydown.index("closest("), keydown.index("preventDefault"))
+        self.assertIn('e.key === " "', keydown[:keydown.index("preventDefault")])
+        # no smooth scrolling for people who ask for less motion
+        self.assertIn('matchMedia("(prefers-reduced-motion: reduce)")', script)
+        self.assertNotRegex(script, r'behavior:\s*instant \? "instant" : "smooth"')
+        self.assertIn("calm.matches", script)
+        # a page with no cards stops before it reads cards[0]
+        self.assertIn("if (!cards.length)", script)
+        self.assertLess(script.index("if (!cards.length)"), script.index("const setActive"))
+
     def test_film_mode_is_in_the_page(self):
         for needle in ("__film", "__filmReady", ".film .card"):
             self.assertIn(needle, self.page)

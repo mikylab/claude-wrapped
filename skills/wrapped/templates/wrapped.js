@@ -1,11 +1,14 @@
 // Story deck navigation: scroll-snap does the moving; this keeps progress, buttons and keys in sync.
 (() => {
   const deck = document.querySelector(".deck");
-  const cards = [...deck.querySelectorAll(".card")];
-  const bars = [...document.querySelectorAll(".progress button")];
+  const cards = deck ? [...deck.querySelectorAll(".card")] : [];
   const [back, next] = document.querySelectorAll(".nav button");
+  // every card was skipped: nothing to show or step through
+  if (!cards.length) { [back, next].forEach((b) => b && (b.disabled = true)); return; }
+  const bars = [...document.querySelectorAll(".progress button")];
   const count = document.querySelector(".nav output");
   const root = document.documentElement;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let current = 0;   // the card shown as active
   let target = 0;    // where navigation is heading; keys and buttons step from here, never from a stale reading
 
@@ -29,7 +32,8 @@
   const go = (i, instant) => {
     target = clamp(i);
     setActive(target);
-    deck.scrollTo({ left: leftFor(target), behavior: instant ? "instant" : "smooth" });
+    // asked for less motion: jump, never glide
+    deck.scrollTo({ left: leftFor(target), behavior: instant || calm.matches ? "instant" : "smooth" });
   };
 
   // The active card is the one nearest the centre. On a wide screen several cards are visible at once,
@@ -64,6 +68,10 @@
   }));
   document.addEventListener("keydown", (e) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // a focused field keeps all its keys; a focused button or link keeps Space (that presses it), while the
+    // arrows still move the deck, so clicking Next and then using the keyboard goes on working
+    const own = e.target.closest ? e.target.closest("button, a, input, textarea, select") : null;
+    if (own && (e.key === " " || !own.matches("button, a"))) return;
     const step = { ArrowRight: 1, " ": 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
     if (step) { e.preventDefault(); if (!e.repeat) go(target + step); }
     if (e.key === "Home") { e.preventDefault(); go(0); }
