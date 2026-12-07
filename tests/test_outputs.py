@@ -222,5 +222,181 @@ class TestReview(OutputCase):
         self.assertEqual(pdf.read_bytes()[:5], b"%PDF-")
 
 
+class TestScore(unittest.TestCase):
+    def setUp(self):
+        import score
+        self.score = score
+
+    def test_same_seed_same_bytes_other_seed_differs(self):
+        a = self.score.render(3, 100, 2026)
+        self.assertEqual(a, self.score.render(3, 100, 2026))
+        self.assertNotEqual(a, self.score.render(3, 100, 7))
+
+    def test_length_is_exact(self):
+        import io
+        import wave
+        for seconds, rate in ((2.5, 32000), (3, 32000), (1.7, 22050)):
+            with wave.open(io.BytesIO(self.score.render(seconds, 104.5, 1, rate=rate))) as w:
+                self.assertEqual((w.getframerate(), w.getsampwidth()), (rate, 2))
+                self.assertEqual(w.getnframes(), round(seconds * rate))
+
+    def test_it_is_music_not_silence_and_does_not_clip(self):
+        import array
+        import io
+        import wave
+        with wave.open(io.BytesIO(self.score.render(2, 100, 3))) as w:
+            pcm = array.array("h", w.readframes(w.getnframes()))
+        self.assertGreater(max(pcm), 8000)
+        self.assertLess(max(abs(x) for x in pcm), 32767)
+
+    def test_silence(self):
+        import io
+        import wave
+        with wave.open(io.BytesIO(self.score.silence(2))) as w:
+            self.assertEqual(w.getnframes(), 64000)
+            self.assertEqual(set(w.readframes(w.getnframes())), {0})
+
+
+class TestVideoPlan(unittest.TestCase):
+    def setUp(self):
+        import build_video
+        self.bv = build_video
+
+    def test_ten_cards_in_thirty_seconds(self):
+        p = self.bv.plan([f"c{i}" for i in range(10)], 30)
+        self.assertEqual((p["per"], p["bpm"], p["beats"], p["frames"]), (3, 100, 5, 900))
+        self.assertEqual(p["cuts"], [90, 180, 270, 360, 450, 540, 630, 720, 810])
+        self.assertEqual(self.bv.tempo_for(3), (100, 5))
+
+    def test_tempo_stays_in_range_when_it_can(self):
+        for per in (1.0, 1.25, 1.5, 2, 2.4, 3, 30 / 7, 4.5, 6, 7.3):
+            bpm, beats = self.bv.tempo_for(per)
+            self.assertTrue(90 <= bpm <= 120, (per, bpm))
+            self.assertAlmostEqual(beats * 60 / bpm, per)
+
+    def test_range_widens_before_the_length_changes(self):
+        bpm, beats = self.bv.tempo_for(1.4)            # nothing in 90-120 fits 1.4 s
+        self.assertTrue(80 <= bpm <= 130 and not 90 <= bpm <= 120, bpm)
+        self.assertAlmostEqual(beats * 60 / bpm, 1.4)
+        p = self.bv.plan(["a", "b", "c", "d", "e"], 7)
+        self.assertEqual((p["per"], p["seconds"], p["frames"]), (1.4, 7, 210))
+        self.assertIsNone(self.bv.tempo_for(0.85))      # not even 80-130 fits
+        p = self.bv.plan(["a", "b", "c", "d"], 3.4)
+        self.assertNotEqual(p["per"], 0.85)
+        self.assertAlmostEqual(p["beats"] * 60 / p["bpm"], p["per"])
+        self.assertTrue(80 <= p["bpm"] <= 130)
+        self.assertTrue(p["note"])
+
+    def test_cuts_match_film_mode(self):
+        import math
+        p = self.bv.plan(["a", "b", "c", "d", "e", "f", "g"], 30)
+        self.assertEqual(len(p["cuts"]), 6)
+        index = [min(6, math.floor(f / 30 / p["per"] + 1e-9)) for f in range(p["frames"])]
+        self.assertEqual([f for f in range(1, p["frames"]) if index[f] != index[f - 1]], p["cuts"])
+
+    def test_too_short_or_no_cards_is_a_one_line_error(self):
+        with self.assertRaises(self.bv.PlanError) as e:
+            self.bv.plan([f"c{i}" for i in range(10)], 4)
+        self.assertNotIn("\n", str(e.exception))
+        self.assertIn("video.seconds", str(e.exception))
+        with self.assertRaises(self.bv.PlanError):
+            self.bv.plan([], 30)
+
+
+class TestBuildVideo(OutputCase):
+    def setUp(self):
+        import build_video
+        self.bv = build_video
+
+    def run_main(self, out, **patches):
+        import contextlib
+        import io
+        from unittest import mock
+        buf = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            for name, value in patches.items():
+                stack.enter_context(mock.patch.object(self.bv, name, value))
+            stack.enter_context(contextlib.redirect_stdout(buf))
+            stack.enter_context(contextlib.redirect_stderr(buf))
+            code = self.bv.main(["--out-dir", str(out)])
+        return code, buf.getvalue()
+
+    def copy_out(self, name, toml_extra=""):
+        out = self.tmp / name
+        out.mkdir()
+        for f in ("facts.json", "answers.json", "wrapped.html"):
+            shutil.copy(self.out / f, out / f)
+        (out / "wrapped.toml").write_text((self.out / "wrapped.toml").read_text(encoding="utf-8") + toml_extra,
+                                          encoding="utf-8", newline="\n")
+        return out
+
+    def test_missing_tools_prints_install_commands(self):
+        out = self.copy_out("video-no-tools")
+        code, text = self.run_main(out, have_playwright=lambda: False, find_ffmpeg=lambda: None)
+        self.assertNotEqual(code, 0)
+        self.assertIn("pip install playwright", text)
+        self.assertIn("ffmpeg", text)
+        self.assertNotIn("Traceback", text)
+        self.assertFalse((out / "wrapped.mp4").exists())
+
+    def test_refuses_when_the_page_fails_verification(self):
+        out = self.copy_out("video-tampered")
+        page = (out / "wrapped.html").read_text(encoding="utf-8")
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        facts["git"]["totals"]["commits"] += 1
+        (out / "facts.json").write_text(json.dumps(facts), encoding="utf-8")
+        self.assertFalse(verify.verify(page, facts, self.answers)["ok"])
+        code, text = self.run_main(out)
+        self.assertEqual(code, 1)
+        self.assertIn("verif", text.lower())
+        self.assertFalse((out / "wrapped.mp4").exists())
+
+    def test_only_skipped_cards_or_too_short_is_one_line(self):
+        for name, extra in (("video-skipped", '\n[video]\ncards = ["unreleased"]\n'),
+                            ("video-short", "\n[video]\nseconds = 2\n")):
+            out = self.copy_out(name, extra)
+            page = (out / "wrapped.html").read_text(encoding="utf-8")
+            if name == "video-skipped":     # make sure the card really is absent from the page
+                page = page.replace('data-card="unreleased"', 'data-card="gone"')
+                self.assertNotIn('data-card="unreleased"', page)
+                (out / "wrapped.html").write_text(page, encoding="utf-8", newline="\n")
+                code, text = self.run_main(out, verify_page=lambda *a: {"ok": True, "claims": 1, "problems": []})
+            else:
+                code, text = self.run_main(out)
+            self.assertEqual(code, 1, text)
+            self.assertNotIn("Traceback", text)
+            self.assertEqual(len(text.strip().splitlines()), 1, text)
+
+    def test_switched_off_builds_nothing(self):
+        out = self.copy_out("video-off", "\n[outputs]\nvideo = false\n")
+        code, text = self.run_main(out)
+        self.assertEqual(code, 0)
+        self.assertIn("switched off", text)
+
+    def test_renders_a_short_video(self):
+        if not self.bv.have_playwright() or not self.bv.find_ffmpeg():
+            self.skipTest("Playwright or ffmpeg is not installed")
+        out = self.copy_out("video render é", '\n[video]\nseconds = 2\ncards = ["intro", "total"]\n')
+        code, text = self.run_main(out)
+        if code != 0 and "could not start" in text:
+            self.skipTest("Playwright could not start a browser here")
+        self.assertEqual(code, 0, text)
+        mp4 = out / "wrapped.mp4"
+        self.assertTrue(mp4.is_file())
+        self.assertEqual(mp4.read_bytes()[4:8], b"ftyp")
+        ffmpeg = Path(self.bv.find_ffmpeg())
+        probe = str(ffmpeg.with_name("ffprobe" + ffmpeg.suffix))
+        if Path(probe).is_file():
+            import subprocess
+            info = json.loads(subprocess.run(
+                [probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(mp4)],
+                capture_output=True, text=True, check=True).stdout)
+            v = next(s for s in info["streams"] if s["codec_type"] == "video")
+            a = next(s for s in info["streams"] if s["codec_type"] == "audio")
+            self.assertEqual((v["codec_name"], v["width"], v["height"], v["pix_fmt"]), ("h264", 1080, 1920, "yuv420p"))
+            self.assertEqual(a["codec_name"], "aac")
+            self.assertAlmostEqual(float(info["format"]["duration"]), 2, delta=0.1)
+
+
 if __name__ == "__main__":
     unittest.main()
