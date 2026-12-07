@@ -179,6 +179,76 @@ class WrappedCase(unittest.TestCase):
         result = verify.verify(tampered, facts, answers)
         self.assertFalse(result["ok"])
 
+    def cfg(self, **over):
+        over.setdefault("window", {"timezone": "UTC"})
+        return config.load(self.fx["config"], overrides=over, user_config=None)
+
+    def test_verify_decodes_entities_once(self):
+        _, _, facts, _ = self.make()
+        facts = copy.deepcopy(facts)
+        facts["git"]["repos"][0]["label"] = "Data&registry"
+        answers = copy.deepcopy(self.answers)
+        answers["biggest_hit"]["title"] = "a &lt; b & c"
+        answers["glow_up"]["label"] = "R&D time &amp; more"
+        page, _ = build_wrapped.build(self.cfg(), facts, answers)
+        self.assertIn("Data&amp;registry", page)
+        self.assertEqual(verify.verify(page, facts, answers)["problems"], [])
+
+    @staticmethod
+    def with_claims(page, edit):
+        import re
+        m = re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S)
+        claims = json.loads(m.group(1))
+        edit(claims)
+        return page[:m.start(1)] + json.dumps(claims).replace("<", "\\u003c") + page[m.end(1):]
+
+    def test_verify_allows_only_the_builders_defaults(self):
+        # the builder's own defaults still pass: an unlabelled glow-up, a hit with no detail, a month with no commits
+        _, _, facts, _ = self.make()
+        facts = copy.deepcopy(facts)
+        months = facts["git"]["totals"]["by_month"]
+        quiet = next(m for m, n in months.items() if n)
+        del months[quiet]
+        answers = copy.deepcopy(self.answers)
+        answers["glow_up"].pop("label", None)
+        answers["biggest_hit"].pop("detail", None)
+        page, _ = build_wrapped.build(self.cfg(), facts, answers)
+        self.assertTrue(any(c.get("default") == 0 for c in json.loads(
+            page.split('id="wrapped-claims">')[1].split("</script>")[0])))
+        self.assertEqual(verify.verify(page, facts, answers)["problems"], [])
+
+        # a made-up number "backed" by a claim whose value only comes from the page's own default
+        added = page.replace('<p class="say">You made</p>', '<p class="say">You made 999</p>', 1)
+        self.assertFalse(verify.verify(added, facts, answers)["ok"])
+        for path, default in (("git.totals.made_up", 999), ("git.totals.by_month.1999-01", 999),
+                              ("git.totals.made_up", 0)):
+            forged = self.with_claims(added, lambda cs: cs.append(
+                {"card": "total", "source": "facts", "path": path, "fmt": "int", "shown": f"{default:,}",
+                 "default": default}))
+            if default == 0:
+                forged = forged.replace("You made 999", "You made 0")
+            self.assertFalse(verify.verify(forged, facts, answers)["ok"], path)
+        # a default on a path that exists is ignored: the real value wins
+        forged = self.with_claims(page, lambda cs: [c.update(default=0) for c in cs if c["path"] == "git.totals.commits"])
+        self.assertFalse(verify.verify(forged, facts, answers)["ok"])
+
+    def test_ordinals_are_only_position_numbers(self):
+        page, _, facts, answers = self.make()
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+        made = '<p class="say">You made</p>'
+        rank = '<span class="rank-no" data-ordinal>1</span>'
+        for tampered in (
+                page.replace(made, '<p class="say">You made <span data-ordinal>1,200</span></p>', 1),
+                page.replace(made, '<p class="say">You made <b data-ordinal>1,200</b></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>2024</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>7 of 900</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal><span>3</span>40</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>3</p>', 1).replace(
+                    "Only commits you authored", "Only 4,000 commits you authored", 1),
+                page.replace(rank, rank + '<span data-ordinal>250</span>', 1)):
+            self.assertNotEqual(tampered, page)
+            self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
+
     def test_verify_catches_stale_page(self):
         page, _, facts, answers = self.make()
         changed = copy.deepcopy(facts)

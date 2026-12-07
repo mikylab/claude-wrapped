@@ -75,6 +75,27 @@ FORMATTERS = {
 }
 
 
+# The only places a card may show a stand-in for an absent value, and the only stand-in each may use. The verifier
+# takes a claim's default from this table, never from the page, so a page cannot back a number with its own default.
+DEFAULTS = [
+    (re.compile(r"glow_up\.label"), "answers", ""),
+    (re.compile(r"biggest_hit\.detail"), "answers", ""),
+    (re.compile(r"git\.totals\.by_month\.\d{4}-\d{2}"), "facts", 0),   # a month in the window with no commits
+]
+
+
+def allowed_default(source: str, path: str):
+    """The builder's default for this path, or MISSING if a default is not allowed there."""
+    for pattern, src, value in DEFAULTS:
+        if src == source and pattern.fullmatch(path):
+            return value
+    return MISSING
+
+
+def _same(a, b) -> bool:
+    return type(a) is type(b) and a == b
+
+
 class Claims:
     def __init__(self, facts: dict, answers: dict):
         self.data = {"facts": facts, "answers": answers}
@@ -90,6 +111,8 @@ class Claims:
 
     def show(self, path: str, fmt: str = "int", source: str = "facts", default=MISSING) -> str:
         """Format the value at `path` and record that this card displays it."""
+        if default is not MISSING and not _same(default, allowed_default(source, path)):
+            raise ValueError(f"no default is allowed for {source}:{path} (see claims.DEFAULTS)")
         value = resolve(self.data[source], path, default)
         shown = FORMATTERS[fmt](value)
         item = {"card": self.card, "source": source, "path": path, "fmt": fmt, "shown": shown}
