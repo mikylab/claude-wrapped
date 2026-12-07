@@ -373,6 +373,30 @@ class TestClaudeCollector(FixtureCase):
             m = collect_claude.extract(line)
             self.assertTrue(m is None or collect_claude._parse_ts(m["timestamp"], None) is None, ts)
 
+    def test_projects_follow_the_repo_not_the_folder_you_cd_into(self):
+        import autoconfig
+        tp, pd = self.fx["transit"], self.fx["dotfiles"]
+        home = self.tmp / "cd-home"
+
+        def write(folder: str, sid: str, cwds: list[str]):
+            d = home / "projects" / folder
+            d.mkdir(parents=True)
+            with (d / f"{sid}.jsonl").open("w", encoding="utf-8") as fh:
+                for i, cwd in enumerate(cwds):
+                    fh.write(json.dumps({"type": "user" if i % 2 == 0 else "assistant", "sessionId": sid,
+                                         "timestamp": f"2026-04-01T10:{i:02d}:00.000Z", "cwd": cwd,
+                                         "message": {"content": "SECRET_PROMPT_TEXT"}}) + "\n")
+        write(autoconfig.encode_project_folder(tp), "c1", [str(tp), str(tp / "src"), str(tp / "src")])
+        # dotfiles is in repos.exclude: a session in a subfolder of it is excluded too
+        write(autoconfig.encode_project_folder(pd), "c2", [str(pd / "sub"), str(pd / "sub")])
+        # a cd from client-x into client-x/src stays client-x, which claude_projects.exclude leaves out
+        write("C--work-client-x", "c3", ["C:/work/client-x", "C:/work/client-x/src", "C:/work/client-x/src"])
+        f = collect_claude.collect(self.cfg(window={"timezone": "UTC"}, privacy={
+            "claude_projects": {"include": ["*"], "exclude": ["*client-x*"]}}), home)
+        self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 1}])
+        self.assertEqual((f["sessions"], f["prompts"], f["assistant_turns"]), (1, 2, 1))
+        self.assertEqual(f["filtered_out_records"], 5)
+
     def test_tools_group_mcp_by_server(self):
         self.assertEqual([(t["tool"], t["uses"], t["mcp"]) for t in self.facts()["top_tools"]], [
             ("Bash", 6, False), ("Edit", 4, False), ("Read", 3, False), ("github (MCP)", 3, True),

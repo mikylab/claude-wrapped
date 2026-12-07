@@ -1,11 +1,13 @@
 """Collect Claude Code usage facts for /wrapped. Metadata only, stdlib only.
 
 What is read from ~/.claude/projects/*/*.jsonl, per line, and nothing else:
-  timestamp, sessionId, cwd (basename only), version, type, uuid, requestId, message.id,
+  timestamp, sessionId, cwd, version, type, uuid, requestId, message.id,
   message.model, message.usage.{input,output,cache_creation_input,cache_read_input}_tokens,
   message.content[].name and .id for blocks of type "tool_use" (the tool's name, never its input).
 uuid, requestId, message.id and the tool_use id are only used to count a reply once: Claude Code writes one line
 per content block, each repeating the reply's usage, and a resumed session repeats earlier lines in a new file.
+cwd is only compared with the repos.include / repos.exclude paths, so a session that `cd`s into a subfolder still
+belongs to its repo (and stays excluded with it); what is kept is a repo or folder name, never the path.
 Prompt text, replies, tool inputs and tool results are never copied out. history.jsonl is never opened.
 
 What is read from config: names of skills/agents/commands folders, names of installed plugins,
@@ -21,11 +23,13 @@ import collections
 import datetime as dt
 import fnmatch
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfgmod  # noqa: E402
+from autoconfig import encode_project_folder  # noqa: E402
 from collect_git import parse_window  # noqa: E402
 
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -91,7 +95,6 @@ def extract(line: str) -> dict | None:
     if isinstance(content, list):
         tools = [(b.get("id") if isinstance(b.get("id"), str) else None, b.get("name")) for b in content
                  if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("name"), str)]
-    cwd = rec.get("cwd")
     ident = lambda v: v if isinstance(v, str) and v else None  # noqa: E731
     return {
         "timestamp": rec["timestamp"],
@@ -99,7 +102,7 @@ def extract(line: str) -> dict | None:
         # one reply is written as one line per content block, each repeating message.id, requestId and usage
         "reply": (ident(msg.get("id")), ident(rec.get("requestId"))) if ident(msg.get("id")) else None,
         "session": str(rec.get("sessionId") or ""),
-        "project": Path(cwd).name if isinstance(cwd, str) and cwd else None,
+        "cwd": ident(rec.get("cwd")),     # compared with the configured repo paths; only a folder name is kept
         "version": rec.get("version") if isinstance(rec.get("version"), str) else None,
         "type": rec.get("type") if rec.get("type") in ("user", "assistant") else None,
         "model": msg.get("model") if isinstance(msg.get("model"), str) else None,
@@ -118,6 +121,44 @@ def _parse_ts(ts, tz) -> dt.datetime | None:
     except ValueError:
         return None
     return t.astimezone(tz) if tz else t.astimezone()  # "commit" tz → this machine's local clock
+
+
+class Places:
+    """Which configured repo a working folder belongs to. A folder inside a repo (after a `cd src`) belongs to it."""
+
+    def __init__(self, cfg: dict):
+        def entry(p):
+            return cfgmod.path_key(cfgmod.expand(p)), Path(cfgmod.expand(p)).name
+        self.included = [entry(p) for p in cfg["repos"]["include"]]
+        self.excluded = [entry(p)[0] for p in cfg["repos"]["exclude"]]
+        fold = (lambda s: s.lower()) if os.name == "nt" else (lambda s: s)
+        self.fold = fold
+        # ~/.claude/projects folder names are the starting folder with every other character turned into "-"
+        self.folders_excluded = {fold(encode_project_folder(Path(cfgmod.expand(p)).resolve()))
+                                 for p in cfg["repos"]["exclude"]}
+        self.folders_included = {fold(encode_project_folder(Path(cfgmod.expand(p)).resolve())): name
+                                 for p, (_, name) in zip(cfg["repos"]["include"], self.included)}
+        self.cache: dict[str, tuple[bool, str | None]] = {}
+
+    @staticmethod
+    def _inside(key: str, root: str) -> bool:
+        return key == root or key.startswith(root.rstrip(os.sep) + os.sep)
+
+    def of(self, cwd: str) -> tuple[bool, str | None]:
+        """(in an excluded repo, name of the included repo it is in or None)."""
+        if cwd not in self.cache:
+            key = cfgmod.path_key(cwd)
+            if any(self._inside(key, r) for r in self.excluded):
+                self.cache[cwd] = (True, None)
+            else:
+                inside = [(len(r), n) for r, n in self.included if self._inside(key, r)]
+                self.cache[cwd] = (False, max(inside)[1] if inside else None)
+        return self.cache[cwd]
+
+    def folder(self, name: str) -> tuple[bool, str | None]:
+        """The same, for a transcript folder name."""
+        name = self.fold(name)
+        return name in self.folders_excluded, self.folders_included.get(name)
 
 
 def project_allowed(label: str, rules: dict) -> bool:
@@ -173,10 +214,13 @@ def collect(cfg: dict, home: Path) -> dict:
     seen_lines: set[str] = set()                  # uuids: a resumed session repeats earlier lines in a new file
     replies: dict[tuple, set] = {}                # (message.id, requestId) -> tool_use ids counted for that reply
 
+    places = Places(cfg)
     files = sorted(proj_root.glob("*/*.jsonl")) if proj_root.is_dir() else []
     for f in files:
         if f.name in NEVER_OPEN or cfgmod.is_never_read(f):
             continue
+        folder_excluded, folder_repo = places.folder(f.parent.name)
+        start_dir = None              # the folder the session started in: a later `cd` doesn't change its project
         with f.open(encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 m = extract(line)
@@ -197,8 +241,13 @@ def collect(cfg: dict, home: Path) -> dict:
                             done.add(tid)
                             tools[name] += 1
                     continue
-                label = m["project"] or f.parent.name
-                if not project_allowed(label, rules):
+                cwd = m["cwd"]
+                start_dir = start_dir or cwd
+                excluded, repo = places.of(cwd) if cwd else (False, None)
+                start_excluded, start_repo = places.of(start_dir) if start_dir else (False, None)
+                label = (repo or folder_repo or start_repo
+                         or (Path(start_dir).name if start_dir else None) or f.parent.name)
+                if excluded or start_excluded or folder_excluded or not project_allowed(label, rules):
                     skipped_projects += 1
                     continue
                 sid = m["session"] or f.stem
@@ -273,7 +322,8 @@ def dry_run(cfg: dict, home: Path) -> dict:
         "enabled": cfg["privacy"]["claude_usage"],
         "project_folders": len(folders),
         "transcript_files": len(list(proj_root.glob("*/*.jsonl"))) if proj_root.is_dir() else 0,
-        "fields_read": ["timestamp", "sessionId", "cwd (folder name only)", "version", "type",
+        "fields_read": ["timestamp", "sessionId", "cwd (matched to your repos; only a folder name is kept)",
+                        "version", "type",
                         "uuid, requestId, message.id (to count each reply once)",
                         "message.model", "message.usage token counts", "tool_use block names and ids"],
         "never_read": sorted(NEVER_OPEN) + ["prompt/response text", "tool inputs", "tool results",
