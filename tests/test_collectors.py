@@ -367,6 +367,25 @@ class TestFailuresAreFriendly(FixtureCase):
         self.assertIn("pip install tzdata", str(cm.exception))
         self.assertIn('timezone = "commit"', str(cm.exception))
 
+    def test_locked_card_images_are_one_line_not_a_traceback(self):
+        import browser
+        import export_cards
+        out = self.settings_folder("locked-cards", self.good_toml())
+        locked = getattr(browser, "OutputLocked", PermissionError)
+        with mock.patch.object(browser, "find_browser", return_value="chrome"), \
+                mock.patch.object(export_cards, "export", side_effect=locked("cards/01.png is open in another "
+                                                                             "program; close it and try again")):
+            import contextlib
+            import io
+            import run
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                code = run.main(["--out-dir", str(out), "--no-claude", "--no-open"])
+        text = buf.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("cards:    cards/01.png is open in another program", text)
+
     def test_missing_git_is_one_clear_line(self):
         def fail(args):
             if args and args[0] == "git":
@@ -529,6 +548,14 @@ class TestConfig(unittest.TestCase):
     def test_example_config_is_valid(self):
         c = config.load(ROOT / "skills" / "wrapped" / "config.example.toml", user_config=None)
         self.assertEqual(c["privacy"]["preset"], "standard")
+
+    def test_font_names_are_plain_text(self):
+        for key in ("font", "display_font"):
+            for bad in ("Inter; } body { color: red", "x</style>", "a\nb", "url(x)"):
+                with self.subTest(key=key, bad=bad), self.assertRaises(config.ConfigError):
+                    config.load(None, overrides={"brand": {key: bad}}, user_config=None)
+            for good in ("", "Inter", "IBM Plex Sans, 'Segoe UI', \"Helvetica Neue\", sans-serif", "Font_2"):
+                config.load(None, overrides={"brand": {key: good}}, user_config=None)
 
     def test_unused_teammates_names_is_not_offered(self):
         import tomllib

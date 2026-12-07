@@ -182,6 +182,11 @@ def validate(cfg: dict) -> None:
     for k in ("primary", "accent", "ink", "paper"):
         if cfg["brand"][k] and not re.fullmatch(r"#[0-9A-Fa-f]{6}", cfg["brand"][k]):
             raise ConfigError(f"brand.{k} must be a #RRGGBB colour (or empty to use the theme)")
+    for k in ("font", "display_font"):
+        # the names go into the page's CSS, so only letters, digits, spaces, commas, quotes and hyphens
+        if not isinstance(cfg["brand"][k], str) or not re.fullmatch(r"[\w ,'\"-]*", cfg["brand"][k]):
+            raise ConfigError(f"brand.{k} must be font names like \"Inter\" or \"IBM Plex Sans, sans-serif\" "
+                              f"(letters, digits, spaces, commas, quotes and hyphens only)")
     for where in ("outputs", "video"):
         unknown = set(cfg[where]["cards"]) - set(DEFAULTS["outputs"]["cards"])
         if unknown:
