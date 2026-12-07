@@ -155,6 +155,28 @@ class WrappedCase(unittest.TestCase):
         self.assertNotIn("Small, just.", text)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
+    def test_a_share_just_under_its_cut_off_never_rounds_up_to_it(self):
+        # 99 of 199 is 49.7%: rounding would print "Steady ... 50% ... Half or more is bursty"
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"].update(style={"rhythm": "steady", "range": "roaming", "size": "small"},
+                                rhythm_share=0.4975, range_share=0.596)
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        text = self.plain(self.card(page, "persona"))
+        self.assertIn("held 49% of your commits", text)
+        self.assertIn("59% of your commits were in one repo", text)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_persona_plurals_for_one_day_and_fractional_files(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"].update(busiest_days=1, active_days=3, files_per_commit=1.5)
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        text = self.plain(self.card(page, "persona"))
+        self.assertIn("Your busiest day (of 3) held", text)
+        self.assertIn("You typically change 1.5 files per commit.", text)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
     def test_persona_facts_without_day_counts_still_build(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)

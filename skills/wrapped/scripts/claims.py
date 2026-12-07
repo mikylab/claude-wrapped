@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import math
 import re
 
 MISSING = object()
@@ -64,6 +65,8 @@ FORMATTERS = {
     "decimal1": lambda v: f"{float(v):.1f}".removesuffix(".0"),
     "int": lambda v: f"{int(v):,}",
     "pct": lambda v: f"{round(float(v) * 100)}%",
+    # rounded down, for a share under a cut-off: 49.7% must not print as the 50% it falls short of
+    "pct_down": lambda v: f"{math.floor(round(float(v) * 100, 6))}%",
     "hour12": _hour12,
     "compact": _compact,
     "text": lambda v: str(v),

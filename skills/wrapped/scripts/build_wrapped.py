@@ -557,15 +557,23 @@ def _traits(K: Claims, p: dict) -> str:
     s, c, near = p["style"], "persona.cutoffs", p.get("near") or {}
     quote = K.has(c + ".bursty")       # persona facts written before 0.3's cut-offs were stored just skip them
     files = K.show("persona.files_per_commit", "decimal1")
-    days = (f'Your <b>{K.show("persona.busiest_days")}</b> busiest days (of <b>{K.show("persona.active_days")}</b>)'
-            if K.has("persona.busiest_days") and K.has("persona.active_days") else "Your busiest days")
+    if not (K.has("persona.busiest_days") and K.has("persona.active_days")):
+        days = "Your busiest days"
+    elif p["busiest_days"] == 1:
+        days = f'Your busiest day (of <b>{K.show("persona.active_days")}</b>)'
+    else:
+        days = f'Your <b>{K.show("persona.busiest_days")}</b> busiest days (of <b>{K.show("persona.active_days")}</b>)'
+    # a share under its cut-off is rounded down, so "Steady" never sits beside the 50% it fell short of
+    rhythm_pct = K.show("persona.rhythm_share", "pct" if s["rhythm"] == "bursty" else "pct_down")
+    range_pct = K.show("persona.range_share", "pct" if s["range"] == "focused" else "pct_down")
+    file_word = "file" if float(p["files_per_commit"]) == 1 else "files"
     bursty = ("Half" if p["cutoffs"]["bursty"] == 0.5 else f'<b>{K.show(c + ".bursty", "pct")}</b>') if quote else ""
     rows = [
-        ("rhythm", f'{days} held <b>{K.show("persona.rhythm_share", "pct")}</b> of your commits.',
+        ("rhythm", f'{days} held <b>{rhythm_pct}</b> of your commits.',
          f'{bursty} or more is bursty.' if quote else ""),
-        ("range", f'<b>{K.show("persona.range_share", "pct")}</b> of your commits were in one repo.',
+        ("range", f'<b>{range_pct}</b> of your commits were in one repo.',
          f'<b>{K.show(c + ".focused", "pct")}</b> or more is focused.' if quote else ""),
-        ("size", f'You typically change <b>{files}</b> {plural(p["files_per_commit"], "file")} per commit.',
+        ("size", f'You typically change <b>{files}</b> {file_word} per commit.',
          f'<b>{K.show(c + ".small_files")}</b> or fewer files is small.' if quote else ""),
     ]
     items = "".join(f'<li class="trait"><b>{TRAIT[s[k]][0]}{", just" if near.get(k) else ""}.</b> {said} '

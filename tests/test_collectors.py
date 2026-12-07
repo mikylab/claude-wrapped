@@ -68,6 +68,22 @@ class TestLooseEndsBranch(unittest.TestCase):
     def test_unmerged_is_measured_against_main_not_the_checked_out_branch(self):
         self.assertEqual(collect_git.loose_ends(self.repo, [])["unmerged_branches"], 1)
 
+    def test_local_main_ahead_of_origin_is_not_unmerged(self):
+        # a clone whose main has a merged-but-unpushed branch: nothing is unmerged (the commits are unpushed)
+        clone = self.repo.parent / (self.repo.name + "-clone")
+        self.addCleanup(shutil.rmtree, clone, True)
+        run = lambda *a: subprocess.run(["git", "-C", str(clone), *a], check=True, capture_output=True)  # noqa: E731
+        subprocess.run(["git", "clone", "-q", "-b", "main", str(self.repo), str(clone)], check=True,
+                       capture_output=True)
+        for args in (["config", "user.email", "a@example.com"], ["config", "user.name", "A"],
+                     ["remote", "set-head", "origin", "main"], ["commit", "-q", "--allow-empty", "-m", "local"],
+                     ["switch", "-q", "-c", "feat"], ["commit", "-q", "--allow-empty", "-m", "feat"],
+                     ["switch", "-q", "main"], ["merge", "-q", "--no-ff", "-m", "merge", "feat"]):
+            run(*args)
+        le = collect_git.loose_ends(clone, [])
+        self.assertEqual(le["unmerged_branches"], 0)
+        self.assertGreater(le["unpushed_commits"], 0)
+
 
 class TestGitCollector(FixtureCase):
     def test_author_filtering_excludes_teammates(self):
