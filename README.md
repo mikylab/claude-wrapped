@@ -29,6 +29,22 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 
 ![A sample card: the clock card, built from invented data](examples/sample_card.png)
 
+## What's new in 0.2.1
+
+Fixes from a review of the 0.2 beta:
+
+- **Correct counts.** Commits are no longer counted twice across clones and worktrees; stash and git-notes entries
+  no longer count as your commits; Claude Code token, turn and model totals count each reply once (they were
+  inflated).
+- **No tracebacks.** A repo git can't read is skipped with a reason; a missing git, a bad setting, a time zone
+  your Python can't find, or an output file open in another program each print one line saying what to do.
+- **Privacy.** Under repo aliases, real repo, branch, skill and agent names no longer reach `facts.json`; a
+  Claude Code session that moves into a subfolder of an excluded repo stays excluded; `audience = "social"` now
+  picks the strict preset as documented.
+- **Smaller fixes.** Space on a focused button presses it; reduced motion is respected; long free text shrinks
+  to fit; Year in Review Markdown handles numbered lists, `C#` in headings and fenced code; headless Chrome no
+  longer waits on a keychain prompt; more than 26 repos alias as Project AA, AB and so on.
+
 ## What's new in 0.2
 
 - Seven new cards: clock, streak, instruments, models, tokens, setup and unreleased.
@@ -105,8 +121,9 @@ one command to run yourself (it starts with `!`) and carries on from its output.
 
 **Hard limits (no setting can change these)**
 - Never opens `.env` files, credentials, keys or token files.
-- Reads Claude Code transcripts for **metadata only**: timestamps, session IDs, folder name, model, token counts and
-  tool *names*. Prompt text, replies, tool inputs and tool results are never copied. `history.jsonl` is never opened.
+- Reads Claude Code transcripts for **metadata only**: timestamps, session IDs, the working folder, model, token
+  counts and tool *names*, plus message IDs used only to count each reply once. The working folder is only
+  compared with your repo paths; only a repo or folder name is kept. Prompt text, replies, tool inputs and tool results are never copied. `history.jsonl` is never opened.
   For `settings.json`, only key names are read, never values.
 - Your repos are read-only: no commits, pushes or branch changes.
 - A built-in redaction pass removes emails, 9-digit IDs, SSN-shaped numbers and token-shaped strings from any text
@@ -126,14 +143,14 @@ one command to run yourself (it starts with `!`) and carries on from its output.
 Switch with `/wrapped configure strict` or `/wrapped configure standard`. (0.1 also had an `open` preset that was
 identical to `standard`; a settings file that still says `open` loads as `standard`.)
 
-`person.audience = "social"` picks `strict` when no preset is set (the settings file `/wrapped` writes sets
-`standard`, so change the preset itself). Settings live in `~/.claude/wrapped/config.toml` (your defaults)
+`person.audience = "social"` picks `strict` when no preset is set. The settings file `/wrapped` writes leaves the
+preset unset, so the audience decides until you pick a preset yourself. Settings live in `~/.claude/wrapped/config.toml` (your defaults)
 and `<output>/wrapped.toml` (one run). See
 [`skills/wrapped/config.example.toml`](skills/wrapped/config.example.toml) for every option.
 
 **See before you trust:** `--dry-run` on either collector lists which repos, files and fields would be read, without
 reading them. Every `facts.json` includes a `privacy_manifest` that records the settings used, what was skipped and
-how many redactions ran.
+how many redactions ran. With repo aliases on, skipped repos are listed by reason only, never by name.
 
 ## Run the collectors by hand
 

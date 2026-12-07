@@ -209,5 +209,5 @@ ffmpeg.
 ### 7. Before you finish
 
 State what the page does not cover: what is in uncommitted or unpushed work, beyond the counts on the Unreleased
-card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped,
+card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped (by reason only when aliases are on),
 redactions applied).

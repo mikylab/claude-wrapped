@@ -14,3 +14,16 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
+  validate:
+    # the same strict check the plugin directory runs; needs only the Claude Code CLI, no sign-in
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: claude plugin validate . --strict
+      - name: Every file under 5 MiB, non-image files under 256 KiB
+        run: |
+          git ls-files -z | xargs -0 -I{} sh -c 'f="{}"; s=$(wc -c < "$f"); case "$f" in *.png|*.jpg|*.jpeg) lim=5242880;; *) lim=262144;; esac; if [ "$s" -gt "$lim" ]; then echo "too big: $f ($s bytes)"; exit 1; fi'
