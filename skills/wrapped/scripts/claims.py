@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as dt
+import re
 
 MISSING = object()
 
@@ -47,7 +48,20 @@ def _date(s) -> dt.date:
     return dt.date.fromisoformat(str(s))
 
 
+def _duration(minutes) -> str:
+    h, m = divmod(int(minutes), 60)
+    return " ".join(x for x in (f"{h} h" if h else "", f"{m} min" if m or not h else "") if x)
+
+
+def _model(model_id) -> str:
+    """A model ID tidied mechanically: the vendor prefix and a trailing date are dropped, nothing is invented."""
+    return re.sub(r"-\d{8}$", "", re.sub(r"^claude-", "", str(model_id)))
+
+
 FORMATTERS = {
+    "duration": _duration,
+    "model": _model,
+    "decimal1": lambda v: f"{float(v):.1f}".removesuffix(".0"),
     "int": lambda v: f"{int(v):,}",
     "pct": lambda v: f"{round(float(v) * 100)}%",
     "hour12": _hour12,

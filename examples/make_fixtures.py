@@ -92,6 +92,12 @@ def build(root: Path) -> dict:
     db = root / "repos" / "dashboards"
     _init(db)
     _commit(db, J1, "2026-03-15T10:00:00-06:00", "Ridership dashboard", {"web/index.html": "<p>hi</p>\n"})
+    # a local bare remote that only has the first commit, so the later ones count as unpushed
+    remote = root / "remotes" / "dashboards.git"
+    remote.mkdir(parents=True)
+    _git(remote, "init", "-q", "--bare")
+    _git(db, "remote", "add", "origin", remote.as_posix())
+    _git(db, "push", "-q", "-u", "origin", "main")
     _commit(db, J2, "2026-11-20T16:30:00-07:00", "Dark mode", {"web/app.js": "1\n", "web/app.css": "a{}\n"})
     _commit(db, OUTSIDER, "2026-04-01T10:00:00-06:00", "Fix typo", {"web/index.html": "<p>hello</p>\n"})
     # the same teammate under a second name, and a commit authored under Claude's own name
@@ -180,6 +186,35 @@ def build_claude_home(home: Path) -> Path:
     session("C--work-dashboards", "C:/work/dashboards", "s3", 16, "2026-11-20")
     session("C--work-dashboards", "C:/work/dashboards", "s0", 16, "2025-11-20")   # out of window
     session("C--work-scratch", "C:/work/scratch", "s4", 10, "2026-05-05")          # excluded project
+
+    # one long sitting with a break in the middle, MCP tools on two servers and a dated model id
+    def turn(clock: str, model: str, out: int, tools: list[str], tokens_in: int = 1000):
+        return {"type": "assistant", "timestamp": f"2026-06-01T{clock}:00.000Z", "sessionId": "s5",
+                "cwd": "C:/work/transit-pipeline", "version": "2.1.300",
+                "message": {"model": model, "role": "assistant",
+                            "usage": {"input_tokens": tokens_in, "output_tokens": out},
+                            "content": [{"type": "tool_use", "id": f"t{i}", "name": t,
+                                         "input": {"q": "SECRET_TOOL_INPUT"}} for i, t in enumerate(tools)]}}
+
+    def prompt(clock: str):
+        return {"type": "user", "timestamp": f"2026-06-01T{clock}:00.000Z", "sessionId": "s5",
+                "cwd": "C:/work/transit-pipeline", "version": "2.1.300",
+                "message": {"role": "user", "content": "SECRET_PROMPT_TEXT again"}}
+
+    with (proj / "C--work-transit-pipeline" / "s5.jsonl").open("w", encoding="utf-8") as fh:
+        for ln in [prompt("14:00"),
+                   turn("14:10", "claude-haiku-5-5-20261001", 100_000, ["Read", "mcp__github__create_issue"]),
+                   turn("14:25", "claude-haiku-5-5-20261001", 100_000,
+                        ["Read", "mcp__github__list_prs", "mcp__linear__get_issue"]),
+                   turn("14:40", "claude-opus-5-5", 50_000, ["Read", "mcp__github__create_issue", "Grep"]),
+                   prompt("16:00"),                                   # an 80 minute break: not active time
+                   turn("16:20", "claude-opus-5-5", 610, ["Edit"], tokens_in=500)]:
+            fh.write(json.dumps(ln) + "\n")
+
+    for folder, names in (("agents", ["reviewer", "planner"]), ("commands", ["ship"])):
+        (home / folder).mkdir()
+        for n in names:
+            (home / folder / f"{n}.md").write_text(f"# {n}\n", encoding="utf-8")
 
     (home / "history.jsonl").write_text(json.dumps({"display": "SECRET_HISTORY"}) + "\n", encoding="utf-8")
     (home / "settings.json").write_text(json.dumps({

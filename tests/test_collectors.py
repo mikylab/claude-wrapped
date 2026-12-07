@@ -143,6 +143,37 @@ class TestGitCollector(FixtureCase):
         f = self.git_facts(privacy={"teammates": "initials"})
         self.assertEqual(f["top_collaborators"][0]["name"], "S.O.")
 
+    def test_clock(self):
+        c = self.git_facts()["totals"]["clock"]
+        self.assertEqual([p["key"] for p in c["parts"]], ["early", "day", "evening", "night"])
+        self.assertEqual([(p["start"], p["end"]) for p in c["parts"]], [(5, 9), (9, 17), (17, 21), (21, 5)])
+        self.assertEqual(c["parts"][c["top"]]["label"], "Nine-to-fiver")
+        self.assertEqual(c["parts"][1]["commits"], 11)
+        self.assertEqual(c["parts"][1]["share"], 1.0)
+        self.assertEqual(c["top_weekday"], {"day": "Tuesday", "commits": 4})
+        self.assertEqual(c["weekend_share"], round(2 / 11, 4))
+
+    def test_clock_label_is_by_density_not_volume(self):
+        import datetime as dt
+        at = lambda h: {"t": dt.datetime(2026, 3, 2, h)}  # noqa: E731
+        c = collect_git.clock_facts([at(10)] * 6 + [at(18)] * 4)    # 6 over 8 hours, 4 over 4 hours
+        self.assertEqual(c["parts"][c["top"]]["label"], "Evening shift")
+        c = collect_git.clock_facts([at(23), at(2), at(4)])
+        self.assertEqual(c["parts"][c["top"]]["label"], "Night owl")
+        self.assertEqual(c["weekend_share"], 0.0)
+        self.assertIsNone(collect_git.clock_facts([]))
+        self.assertEqual(collect_git.summarize([]), {"commits": 0})
+
+    def test_longest_streak_has_dates(self):
+        t = self.git_facts()["totals"]
+        self.assertEqual(t["longest_streak"], {"days": 2, "start": "2026-03-03", "end": "2026-03-04"})
+        self.assertEqual(t["longest_streak_days"], 2)
+
+    def test_loose_end_totals(self):
+        self.assertEqual(self.git_facts()["loose_ends"], {
+            "repos": 2, "unmerged_branches": 1, "unpushed_commits": 4, "uncommitted_files": 1})
+        self.assertNotIn("loose_ends", self.git_facts(privacy={"loose_ends": False}))
+
     def test_repos_are_not_modified(self):
         before = subprocess.run(["git", "-C", str(self.fx["transit"]), "status", "--porcelain"],
                                 capture_output=True, text=True).stdout
@@ -162,16 +193,59 @@ class TestClaudeCollector(FixtureCase):
 
     def test_counts(self):
         f = self.facts()
-        self.assertEqual(f["sessions"], 3)                 # out-of-window and scratch excluded
-        self.assertEqual(f["prompts"], 3)                  # tool results are not prompts
-        self.assertEqual(f["assistant_turns"], 6)
-        self.assertEqual({t["tool"]: t["uses"] for t in f["top_tools"]}, {"Bash": 6, "Edit": 3})
-        self.assertEqual(f["tokens"]["input_tokens"], 900)
+        self.assertEqual(f["sessions"], 4)                 # out-of-window and scratch excluded
+        self.assertEqual(f["prompts"], 5)                  # tool results are not prompts
+        self.assertEqual(f["assistant_turns"], 10)
+        self.assertEqual(f["tokens"]["input_tokens"], 4400)
+        self.assertEqual(f["tokens"]["output_tokens"], 251_000)
         self.assertEqual(f["tokens"]["cache_read_input_tokens"], 3000)
-        self.assertEqual(f["longest_session_minutes"], 45)
-        self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.120"})
-        self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 2},
+        self.assertEqual(f["longest_session_minutes"], 140)
+        self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.300"})
+        self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 3},
                                          {"project": "dashboards", "sessions": 1}])
+        self.assertEqual([(m["model"], m["share"]) for m in f["models"]],
+                         [("claude-opus-5-5", 0.5), ("claude-sonnet-5-5", 0.3), ("claude-haiku-5-5-20261001", 0.2)])
+
+    def test_tools_group_mcp_by_server(self):
+        self.assertEqual([(t["tool"], t["uses"], t["mcp"]) for t in self.facts()["top_tools"]], [
+            ("Bash", 6, False), ("Edit", 4, False), ("Read", 3, False), ("github (MCP)", 3, True),
+            ("linear (MCP)", 1, True), ("Grep", 1, False)])
+        aliased = json.dumps(self.facts(privacy={"repo_names": "alias"})["top_tools"])
+        self.assertIn("MCP server 1", aliased)
+        self.assertIn("MCP server 2", aliased)
+        self.assertNotIn("github", aliased)
+        self.assertNotIn("linear", aliased)
+
+    def test_odd_mcp_names_are_grouped_not_fatal(self):
+        import collections
+        got = collect_claude.group_tools(collections.Counter(
+            {"mcp__solo": 2, "mcp__a__b__c": 1, "mcp__a__d": 1, "mcp__": 1, "Bash": 1}), alias=False)
+        self.assertEqual({t["tool"]: t["uses"] for t in got},
+                         {"solo (MCP)": 2, "a (MCP)": 2, "unnamed (MCP)": 1, "Bash": 1})
+
+    def test_longest_sitting_ignores_long_gaps(self):
+        # s5 runs 14:00 to 16:20 with an 80 minute break: 40 + 20 active minutes
+        self.assertEqual(self.facts()["longest_sitting"], {"active_minutes": 60, "gap_minutes": 30})
+
+    def test_tokens_in_human_terms(self):
+        self.assertEqual(self.facts()["tokens_human"], {
+            "unit": "novels", "count": 2.1, "tokens_per_novel": 120_000, "tokens_per_page": 330})
+        self.assertEqual(collect_claude.tokens_human(3300)["unit"], "pages")
+        self.assertEqual(collect_claude.tokens_human(3300)["count"], 10)
+        self.assertEqual(collect_claude.tokens_human(119_999)["unit"], "pages")
+        self.assertIsNone(collect_claude.tokens_human(100))
+        self.assertIsNone(collect_claude.tokens_human(0))
+
+    def test_setup_counts(self):
+        self.assertEqual(self.facts()["setup"], {"skills": 1, "agents": 2, "commands": 1, "plugins": 1, "hooks": 2})
+
+    def test_formatters(self):
+        from claims import FORMATTERS as F
+        self.assertEqual(F["model"]("claude-haiku-5-5-20261001"), "haiku-5-5")
+        self.assertEqual(F["model"]("claude-opus-5-5"), "opus-5-5")
+        self.assertEqual(F["model"]("some-other-model"), "some-other-model")
+        self.assertEqual([F["duration"](m) for m in (45, 60, 65, 1500)], ["45 min", "1 h", "1 h 5 min", "25 h"])
+        self.assertEqual([F["decimal1"](v) for v in (2.1, 3.0, 12.25)], ["2.1", "3", "12.2"])
 
     def test_metadata_only_no_content_leaks(self):
         text = json.dumps(self.facts(privacy={"preset": "open"}))

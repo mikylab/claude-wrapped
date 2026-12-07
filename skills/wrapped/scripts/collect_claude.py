@@ -30,6 +30,50 @@ USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "c
 NEVER_OPEN = {"history.jsonl", ".credentials.json", "credentials.json"}
 
 
+SITTING_GAP_MINUTES = 30        # a pause longer than this is not counted as time spent in a session
+TOKENS_PER_NOVEL = 120_000      # rough: a 90,000-word novel at about 0.75 words per token
+TOKENS_PER_PAGE = 330           # rough: 250 words a page
+
+
+def group_tools(tools: collections.Counter, alias: bool, limit: int = 10) -> list[dict]:
+    """Tool names with uses, most used first. MCP tools (mcp__<server>__<tool>) are added up per server."""
+    grouped: dict[tuple[str, bool], int] = {}
+    for name, uses in tools.items():
+        mcp = name.startswith("mcp__")
+        key = ((name[5:].split("__")[0] or "unnamed") if mcp else name, mcp)
+        grouped[key] = grouped.get(key, 0) + uses
+    ranked = sorted(grouped.items(), key=lambda kv: -kv[1])
+    out, servers = [], 0
+    for (name, mcp), uses in ranked:
+        if mcp:
+            servers += 1
+            name = f"MCP server {servers}" if alias else f"{name} (MCP)"
+        out.append({"tool": name, "uses": uses, "mcp": mcp})
+    return out[:limit]
+
+
+def active_minutes(times: list[dt.datetime], gap: int = SITTING_GAP_MINUTES) -> int:
+    """Minutes between a session's first and last record, leaving out every pause longer than `gap` minutes."""
+    times = sorted(times)
+    total = sum(s for s in ((b - a).total_seconds() for a, b in zip(times, times[1:])) if s <= gap * 60)
+    return round(total / 60)
+
+
+def tokens_human(output_tokens: int) -> dict | None:
+    """Output tokens as novels (one decimal), or as whole pages below one novel. None when under a page."""
+    rates = {"tokens_per_novel": TOKENS_PER_NOVEL, "tokens_per_page": TOKENS_PER_PAGE}
+    if output_tokens >= TOKENS_PER_NOVEL:
+        return {"unit": "novels", "count": round(output_tokens / TOKENS_PER_NOVEL, 1), **rates}
+    pages = round(output_tokens / TOKENS_PER_PAGE)
+    return {"unit": "pages", "count": pages, **rates} if pages else None
+
+
+def setup_counts(inv: dict) -> dict:
+    return {"skills": len(inv.get("skills", [])), "agents": len(inv.get("agents", [])),
+            "commands": len(inv.get("commands", [])), "plugins": len(inv.get("plugins", [])),
+            "hooks": int(inv.get("hook_count", 0))}
+
+
 def extract(line: str) -> dict | None:
     """Pull allowlisted metadata out of one transcript line. Returns None for unusable lines."""
     try:
@@ -136,8 +180,9 @@ def collect(cfg: dict, home: Path) -> dict:
                     skipped_projects += 1
                     continue
                 sid = m["session"] or f.stem
-                s = sessions.setdefault(sid, {"project": label, "first": t, "last": t, "turns": 0})
+                s = sessions.setdefault(sid, {"project": label, "first": t, "last": t, "turns": 0, "times": []})
                 s["first"], s["last"] = min(s["first"], t), max(s["last"], t)
+                s["times"].append(t)
                 if m["type"] == "user" and not m["tool_result"]:
                     prompts += 1
                 if m["type"] == "assistant":
@@ -151,8 +196,9 @@ def collect(cfg: dict, home: Path) -> dict:
                 if m["version"]:
                     versions.add(m["version"])
 
+    inventory = config_inventory(home)
     if not sessions:
-        return {"sessions": 0, "config": config_inventory(home)}
+        return {"sessions": 0, "config": inventory, "setup": setup_counts(inventory)}
 
     days = sorted({s["first"].date() for s in sessions.values()} | {s["last"].date() for s in sessions.values()})
     streak = best = 1
@@ -180,14 +226,18 @@ def collect(cfg: dict, home: Path) -> dict:
         "by_hour": {str(h): by_hour[h] for h in sorted(by_hour)},
         "by_weekday": dict(by_weekday.most_common()),
         "peak_hour": by_hour.most_common(1)[0][0] if by_hour else None,
-        "top_tools": [{"tool": k, "uses": v} for k, v in tools.most_common(10)],
+        "longest_sitting": {"active_minutes": max(active_minutes(s["times"]) for s in sessions.values()),
+                            "gap_minutes": SITTING_GAP_MINUTES},
+        "top_tools": group_tools(tools, alias),
         "models": [{"model": k, "share": round(v / total_assistant, 4)} for k, v in models.most_common()],
         "tokens": {k: tokens.get(k, 0) for k in USAGE_KEYS},
+        **({"tokens_human": human} if (human := tokens_human(tokens.get("output_tokens", 0))) else {}),
         "projects": [{"project": labels[p], "sessions": n} for p, n in per_proj.most_common()],
         "claude_code_versions": {"first": min(versions, key=ver_key), "last": max(versions, key=ver_key)}
         if versions else {},
         "filtered_out_records": skipped_projects,
-        "config": config_inventory(home),
+        "config": inventory,
+        "setup": setup_counts(inventory),
     }
 
 

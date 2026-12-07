@@ -45,6 +45,35 @@ AREA_RULES: list[tuple[str, list[str]]] = [
 ]
 
 
+# The day in four parts for the "clock" card: key, label, first hour, hour it ends (not included).
+DAY_PARTS = [("early", "Early bird", 5, 9), ("day", "Nine-to-fiver", 9, 17),
+             ("evening", "Evening shift", 17, 21), ("night", "Night owl", 21, 5)]
+
+
+def clock_facts(mine: list[dict]) -> dict | None:
+    """When the person commits: share per day-part, the part they favour, weekend share, top weekday.
+
+    The favoured part is the one with the most commits per hour of its length, so an eight-hour working day
+    does not win just by being long.
+    """
+    if not mine:
+        return None
+    n = len(mine)
+    by_hour = collections.Counter(m["t"].hour for m in mine)
+    by_wd = collections.Counter(m["t"].strftime("%A") for m in mine)
+    parts = []
+    for key, label, start, end in DAY_PARTS:
+        hours = [h % 24 for h in range(start, end if end > start else end + 24)]
+        k = sum(by_hour[h] for h in hours)
+        parts.append({"key": key, "label": label, "start": start, "end": end, "hours": len(hours),
+                      "commits": k, "share": round(k / n, 4)})
+    top = max(range(len(parts)), key=lambda i: (parts[i]["commits"] / parts[i]["hours"], parts[i]["commits"], -i))
+    day, k = by_wd.most_common(1)[0]
+    return {"parts": parts, "top": top,
+            "weekend_share": round((by_wd["Saturday"] + by_wd["Sunday"]) / n, 4),
+            "top_weekday": {"day": day, "commits": k}}
+
+
 def git(repo: Path, *args: str, check: bool = True) -> str:
     r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
@@ -273,10 +302,18 @@ def collect(cfg: dict) -> dict:
     if priv["teammates"] == "hidden":
         collab = collections.Counter()
 
+    totals = summarize(all_mine)
+    clock = clock_facts(all_mine)
+    if clock:
+        totals["clock"] = clock
+    ends = [r["loose_ends"] for r in repos_out if "loose_ends" in r]
     return {
         "window": {"start": start.isoformat(), "end": end.isoformat(),
                    "timezone": cfg["window"].get("timezone", "commit")},
-        "totals": summarize(all_mine),
+        "totals": totals,
+        **({"loose_ends": {"repos": len(ends), **{k: sum(e[k] for e in ends) for k in
+                                                    ("unmerged_branches", "unpushed_commits", "uncommitted_files")}}}
+           if priv["loose_ends"] else {}),
         "repos": sorted(repos_out, key=lambda r: -r["mine"]["commits"]),
         "repo_count": sum(1 for r in repos_out if r["mine"]["commits"]),
         "skipped_repos": skipped,
@@ -297,9 +334,11 @@ def summarize(mine: list[dict]) -> dict:
     n = len(mine)
     days = sorted(dt.date.fromisoformat(d) for d in by_day)
     streak = best = 1
+    best_end = days[0]
     for a, b in zip(days, days[1:]):
         streak = streak + 1 if (b - a).days == 1 else 1
-        best = max(best, streak)
+        if streak > best:
+            best, best_end = streak, b
     first, last = min(m["t"] for m in mine), max(m["t"] for m in mine)
     bm, bd = by_month.most_common(1)[0], by_day.most_common(1)[0]
     return {
@@ -308,6 +347,8 @@ def summarize(mine: list[dict]) -> dict:
         "last_commit": last.date().isoformat(),
         "active_days": len(by_day),
         "longest_streak_days": best,
+        "longest_streak": {"days": best, "start": (best_end - dt.timedelta(days=best - 1)).isoformat(),
+                           "end": best_end.isoformat()},
         "busiest_month": {"month": bm[0], "commits": bm[1]},
         "busiest_day": {"date": bd[0], "commits": bd[1]},
         "by_month": dict(sorted(by_month.items())),
