@@ -83,6 +83,114 @@ class TestBrowserDiscovery(unittest.TestCase):
                          "/usr/bin/chrome-beta")
 
 
+class TestHeadlessBrowser(unittest.TestCase):
+    def flags_as(self, euid):
+        from unittest import mock
+        if euid is None:
+            with mock.patch.object(browser, "os", mock.Mock(spec=[])):
+                return browser.headless_flags("/tmp/profile")
+        with mock.patch.object(browser.os, "geteuid", create=True, return_value=euid):
+            return browser.headless_flags("/tmp/profile")
+
+    def test_never_asks_the_keyring_and_unsandboxes_only_for_root(self):
+        for euid in (None, 1000, 0):
+            flags = self.flags_as(euid)
+            self.assertIn("--use-mock-keychain", flags)
+            self.assertIn("--password-store=basic", flags)
+            self.assertIn("--user-data-dir=/tmp/profile", flags)
+            self.assertEqual("--no-sandbox" in flags, euid == 0, euid)
+
+    def test_the_command_carries_the_flags(self):
+        from unittest import mock
+        with mock.patch.object(browser.subprocess, "run") as run:
+            browser._headless("chrome", ["file:///x.html"], 5)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[0], "chrome")
+        self.assertIn("--use-mock-keychain", cmd)
+        self.assertEqual(cmd[-1], "file:///x.html")
+
+
+class TestLockedOutputs(OutputCase):
+    """An output open in another program (Windows) is a one-line message and a non-zero exit, not a traceback."""
+
+    def run_quiet(self, fn, *args):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = fn(*args)
+        return code, buf.getvalue()
+
+    def copy_out(self, name):
+        out = self.tmp / name
+        out.mkdir()
+        for f in ("wrapped.toml", "facts.json", "answers.json", "wrapped.html"):
+            shutil.copy(self.out / f, out / f)
+        return out
+
+    def test_print_pdf_and_screenshot_raise_output_locked(self):
+        from unittest import mock
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(browser.OutputLocked) as ctx:
+                browser.print_pdf("chrome", self.tmp / "x.html", self.tmp / "review.pdf")
+            self.assertIn("close review.pdf", str(ctx.exception))
+            with self.assertRaises(browser.OutputLocked):
+                browser.screenshot("chrome", "file:///x", self.tmp / "01-intro.png", 10, 10)
+
+    def test_review_pdf_open_elsewhere(self):
+        import build_review
+        from unittest import mock
+        out = self.copy_out("review-locked")
+        (out / "review.md").write_text(REVIEW_MD, encoding="utf-8")
+        with mock.patch.object(build_review.browsermod, "find_browser", return_value="chrome"), \
+                mock.patch.object(build_review.browsermod, "print_pdf",
+                                  side_effect=browser.OutputLocked(out / "review.pdf")):
+            code, text = self.run_quiet(build_review.main, ["--out-dir", str(out)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("pdf:      close review.pdf and rerun", text)
+
+    def test_card_image_open_elsewhere(self):
+        import export_cards
+        from unittest import mock
+        out = self.copy_out("cards-locked")
+        with mock.patch.object(export_cards.browsermod, "find_browser", return_value="chrome"), \
+                mock.patch.object(export_cards.browsermod, "screenshot",
+                                  side_effect=browser.OutputLocked(out / "cards" / "01-intro.png")):
+            code, text = self.run_quiet(export_cards.main, ["--out-dir", str(out)])
+        self.assertEqual(code, 1)
+        self.assertEqual(text.strip(), "cards:    close 01-intro.png and rerun (it is open in another program, "
+                                       "so it can't be replaced)")
+
+    def test_video_open_elsewhere(self):
+        import build_video
+        from unittest import mock
+        part, mp4 = self.tmp / "wrapped.mp4.part", self.tmp / "wrapped.mp4"
+        part.write_bytes(b"frames")
+        with mock.patch.object(build_video.os, "replace", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(build_video.RenderError) as ctx:
+                build_video.publish(part, mp4)
+        self.assertTrue(str(ctx.exception).startswith("close wrapped.mp4 and rerun"))
+        self.assertFalse(part.exists())
+
+    def test_short_png_is_a_failed_image_not_a_crash(self):
+        import export_cards
+        from unittest import mock
+        stub = self.tmp / "stub.png"
+        stub.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00")
+        with self.assertRaises(ValueError):
+            browser.png_size(stub)
+
+        def fake_shot(_browser, _url, png, *_a, **_k):
+            Path(png).write_bytes(b"\x89PNG\r\n\x1a\n\x00")
+            return True
+
+        with mock.patch.object(export_cards.browsermod, "screenshot", side_effect=fake_shot):
+            made = export_cards.export(self.out / "wrapped.html", self.tmp / "short-cards", "chrome",
+                                       keys=["intro", "total"])
+        self.assertEqual(made, [])
+
+
 class TestCardImages(OutputCase):
     def test_cards_are_exported_at_story_size(self):
         import export_cards

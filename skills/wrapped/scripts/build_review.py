@@ -397,7 +397,12 @@ def main(argv=None) -> int:
         print(f"review:   {len(loose)} unconfirmed {plural(len(loose), 'number')} in your prose, in neither facts.json "
               f"nor answers.json: {', '.join(loose)}. Confirm each one, or mark it as unconfirmed.")
     found = browsermod.find_browser(cfg)
-    if found and browsermod.print_pdf(found, out / "review.html", out / "review.pdf"):
+    try:
+        printed = bool(found) and browsermod.print_pdf(found, out / "review.html", out / "review.pdf")
+    except browsermod.OutputLocked as exc:
+        print(f"pdf:      {exc}")
+        return 1
+    if printed:
         print(f"pdf:      {(out / 'review.pdf').as_posix()}")
     elif found:
         print("pdf:      the browser could not print it. Open review.html and use Print, then Save as PDF.")

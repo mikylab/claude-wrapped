@@ -219,7 +219,17 @@ def render(page_path: Path, p: dict, audio: Path, mp4: Path, ffmpeg: str) -> Non
             detail = err.read().decode("utf-8", "replace").strip().splitlines()
             part.unlink(missing_ok=True)
             raise RenderError("ffmpeg failed: " + (detail[-1] if detail else f"exit code {code}"))
-    os.replace(part, mp4)
+    publish(part, mp4)
+
+
+def publish(part: Path, mp4: Path) -> None:
+    """Move the finished .part file into place. A video open in a player (Windows) is a one-line error."""
+    try:
+        os.replace(part, mp4)
+    except PermissionError:
+        Path(part).unlink(missing_ok=True)
+        raise RenderError(f"close {Path(mp4).name} and rerun (it is open in another program, so it can't be "
+                          "replaced)") from None
 
 
 # ---------- command line ----------
@@ -296,7 +306,8 @@ def main(argv=None) -> int:
         try:
             render(page_path, p, audio, mp4, ffmpeg)
         except RenderError as exc:
-            print(f"video:    could not render: {exc}" if "could not start" not in str(exc) else f"video:    {exc}")
+            plain = "could not start" in str(exc) or str(exc).startswith("close ")
+            print(f"video:    {exc}" if plain else f"video:    could not render: {exc}")
             return 1
     print(f"video:    {mp4.as_posix()} ({length:g} s, {'music' if cfg['video']['music'] else 'silent'})")
     link = mp4.resolve().as_uri()
