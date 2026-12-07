@@ -99,6 +99,32 @@ def size_for(text: str, biggest: float = 58, budget: float = 150) -> str:
     return f"{min(biggest, budget / max(1, len(text))):.1f}"
 
 
+LONG_TEXT = 280   # characters of free text past which a card may clip it, even at its smallest size
+
+
+def prose_size(text: str, biggest: float, budget: float, smallest: float) -> str:
+    """Font size (cqw) for a paragraph of free text. A paragraph's area grows with its length times the size squared,
+    so the size falls with the square root of the length, between `smallest` and `biggest`."""
+    return f"{max(smallest, min(biggest, budget / max(1, len(text)) ** 0.5)):.1f}"
+
+
+def warn_if_long(K: Claims, path: str, text: str) -> None:
+    if len(text) > LONG_TEXT:
+        K.warnings.append(f"{path} in answers.json is {len(text)} characters and may be cut off on the {K.card} "
+                          f"card; up to {LONG_TEXT} fits")
+
+
+def css_fonts(value) -> str:
+    """A font setting as quoted CSS family names. Commas separate families; each keeps only letters, digits, spaces
+    and hyphens, so nothing in it can close the declaration, the rule or the <style> element."""
+    families = []
+    for part in str(value or "").split(","):
+        name = " ".join("".join(ch for ch in part if ch.isalnum() or ch in " -").split())
+        if name:
+            families.append(f'"{name}"')
+    return ", ".join(families)
+
+
 def plural(n, one: str, many: str | None = None) -> str:
     return one if int(n) == 1 else (many or one + "s")
 
@@ -113,14 +139,10 @@ def window_label(K: Claims) -> str:
 # ---------- cards: each returns (html, None) or (None, reason skipped) ----------
 
 def card_intro(K: Claims):
-    name = K.get("person.name") or ""
-    words = K.show("person.name", "text").split() if name else ["Your", "year"]
+    words = K.show("person.name", "text").split() if K.has("person.name") else ["Your", "year"]
     longest = max(len(w) for w in words)
     poster = "<br>".join(e(w) for w in words)
-    role = " ".join(x for x in (K.get("person.role"), K.get("person.team")) if x)
-    if role:
-        bits = [K.show(f"person.{k}", "text") for k in ("role", "team") if K.get(f"person.{k}")]
-        role = ", ".join(bits)
+    role = ", ".join(K.show(f"person.{k}", "text") for k in ("role", "team") if K.has(f"person.{k}"))
     label = window_label(K)
     if len(label) <= 4:   # a calendar year gets poster treatment; a custom range stays as a sentence
         when = f'<p class="say push">Wrapped</p><p class="mega" style="--size:{size_for(label, 46, 170)}">{label}</p>'
@@ -239,7 +261,7 @@ def card_clock(K: Claims):
                       f'{K.show(f"{base}.parts.{i}.end", "hour12")}'
                       for i, p in enumerate(K.get(base + ".parts")))
     return f'''<p class="say">Your clock says</p>
-<h2 class="display pop" style="--size:{size_for("x" * max(len(w) for w in label.split()), 27, 150)};margin-top:4cqw">{"<br>".join(e(w) for w in label.split())}</h2>
+<h2 class="display pop" style="--size:{size_for("x" * max((len(w) for w in label.split()), default=1), 27, 150)};margin-top:4cqw">{"<br>".join(e(w) for w in label.split())}</h2>
 <div class="months week" aria-hidden="true">{bars}</div>
 <p class="say" style="margin-top:5cqw;font-size:5.4cqw"><span class="pop">{K.show(base + ".weekend_share", "pct")}</span> of your commits landed on a weekend.
 Your busiest weekday was {e(K.show(base + ".top_weekday.day", "text"))}.</p>
@@ -419,10 +441,10 @@ on {K.show("claude.active_days")} {plural(K.get("claude.active_days"), "day")}.<
 
 
 def card_collaborator(K: Claims):
-    if not K.has("git.top_collaborators.0.commits"):
+    if not (K.has("git.top_collaborators.0.commits") and K.has("git.top_collaborators.0.name")):
         return None, "no collaborators (solo repos, or teammate names are hidden)"
     name = K.show("git.top_collaborators.0.name", "text")
-    longest = max(len(w) for w in name.split())
+    longest = max((len(w) for w in name.split()), default=1)
     c = K.get("git.top_collaborators.0.commits")
     others = K.get("git.top_collaborators", default=[])[1:4]
     also = ""
@@ -443,11 +465,12 @@ def card_biggest_hit(K: Claims):
     if not K.has("biggest_hit.title", "answers"):
         return None, "no headline launch in your answers (add biggest_hit to answers.json)"
     title = K.show("biggest_hit.title", "text", "answers")
-    longest = max(len(w) for w in title.split())
+    longest = max((len(w) for w in title.split()), default=1)
     detail = K.show("biggest_hit.detail", "text", "answers", default="")
+    warn_if_long(K, "biggest_hit.detail", detail)
     return f'''<p class="say">Your biggest hit</p>
 <h2 class="display pop" style="--size:{size_for("x" * longest, 26, 150)};margin-top:5cqw">{e(title)}</h2>
-<p class="say push" style="font-size:5.4cqw">{e(detail)}</p>
+<p class="say push" style="font-size:{prose_size(detail, 5.4, 54, 3.2)}cqw">{e(detail)}</p>
 <p class="fine" style="margin-top:3cqw">In your own words.</p>''', None
 
 
@@ -492,7 +515,10 @@ def card_persona(K: Claims):
     noun = PERSONA_NOUN.get(K.get("git.totals.areas.0.area"), "Generalist")
     quote = ""
     if K.has("principle", "answers"):
-        quote = f'<p class="quote">&ldquo;{e(K.show("principle", "text", "answers"))}&rdquo;</p>'
+        principle = K.show("principle", "text", "answers")
+        warn_if_long(K, "principle", principle)
+        quote = (f'<p class="quote" style="font-size:{prose_size(principle, 6.2, 59, 3.4)}cqw">'
+                 f'&ldquo;{e(principle)}&rdquo;</p>')
     return f'''<p class="say">Your data persona</p>
 <h2 class="display pop" style="--size:{size_for("x" * max(len(w) for w in (when + " " + noun).split()), 25, 150)};margin-top:5cqw">{e(when)}<br>{"<br>".join(e(w) for w in noun.split())}</h2>
 {quote}
@@ -525,8 +551,7 @@ def card_summary(K: Claims):
         top = (f'<div class="stat wide"><b class="fit" style="{fit(K.get("git.repos.0.label"), 13, 172)}">'
                f'{e(K.show("git.repos.0.label", "text"))}</b>'
                f'<span>most played project</span></div>')
-    name = K.get("person.name")
-    title = f'{e(K.show("person.name", "text"))}, wrapped' if name else "Your year, wrapped"
+    title = f'{e(K.show("person.name", "text"))}, wrapped' if K.has("person.name") else "Your year, wrapped"
     return f'''<p class="say">{title}</p>
 <div class="stats">{top}{grid}</div>
 <p class="fine push">{window_label(K)}. Your commits only.</p>''', None
@@ -556,23 +581,27 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
     sections, report = [], []
     for key in cfg["outputs"]["cards"]:
         K.card = key
-        before = len(K.items)
+        before, warned = len(K.items), len(K.warnings)
         body, reason = CARDS[key](K, pal) if key in BANDED else CARDS[key](K)
         if body is None:
             del K.items[before:]
+            del K.warnings[warned:]
             report.append({"card": key, "built": False, "reason": reason})
             continue
+        warnings = K.warnings[warned:]
+        for w in warnings:      # printed here so every caller (run.py, this script) shows it
+            print(f"warning:  {w}")
         f = pal["fields"][FIELD_OF[key]]
         cls = "card bands" if key in BANDED else "card"
         sections.append(
             f'<section class="{cls}" data-card="{key}" aria-label="{e(TITLES[key])}" '
             f'style="--bg:{f["bg"]};--fg:{f["fg"]};--pop:{f["pop"]};--chrome-on:{f["fg"]}">'
             f'<div class="card-body">{body}</div></section>')
-        report.append({"card": key, "built": True})
+        report.append({"card": key, "built": True, **({"warnings": warnings} if warnings else {})})
 
-    name = facts.get("person", {}).get("name") or "Your year"
-    font = cfg["brand"]["font"]
-    display = cfg["brand"].get("display_font") or ""
+    name = str(facts.get("person", {}).get("name") or "").strip() or "Your year"
+    font = css_fonts(cfg["brand"]["font"])
+    display = css_fonts(cfg["brand"].get("display_font"))
     css = (TEMPLATES / "wrapped.css").read_text(encoding="utf-8")
     js = (TEMPLATES / "wrapped.js").read_text(encoding="utf-8")
     built = [r for r in report if r["built"]]
@@ -589,8 +618,8 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
 :root {{
   --primary: {b["primary"]}; --accent: {b["accent"]}; --ink: {b["ink"]}; --paper: {b["paper"]};
   --stage: {pal["stage"]}; --chrome: {b["paper"]};
-  --font-body: {json.dumps(font)}, {BODY_STACK};
-  --font-display: {json.dumps(display) + ", " if display else ""}{DISPLAY_STACK};
+  --font-body: {font + ", " if font else ""}{BODY_STACK};
+  --font-display: {display + ", " if display else ""}{DISPLAY_STACK};
 }}
 {css}
 </style>

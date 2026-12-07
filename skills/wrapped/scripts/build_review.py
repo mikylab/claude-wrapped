@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser as browsermod  # noqa: E402
 import config as cfgmod  # noqa: E402
 import verify  # noqa: E402
-from build_wrapped import BODY_STACK, DISPLAY_STACK, palette, plural, window_label  # noqa: E402
+from build_wrapped import BODY_STACK, DISPLAY_STACK, css_fonts, palette, plural, window_label  # noqa: E402
 from claims import Claims  # noqa: E402
 
 e = html.escape
@@ -303,8 +303,9 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     b = pal["base"]
     ink = pal["fields"]["ink"]
     paper, height = PAPER[cfg["review"]["paper"]]
-    name = facts.get("person", {}).get("name") or ""
-    role = ", ".join(x for x in (facts.get("person", {}).get("role"), facts.get("person", {}).get("team")) if x)
+    person = facts.get("person", {})
+    name = str(person.get("name") or "").strip()
+    role = ", ".join(str(x).strip() for x in (person.get("role"), person.get("team")) if x and str(x).strip())
     when = window_label(K)
     K.items.clear()
     numbers = numbers_section(K)
@@ -312,7 +313,8 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     from build_wrapped import contrast
     heading = b["primary"] if contrast("#FFFFFF", b["primary"]) >= 4.5 else \
         b["accent"] if contrast("#FFFFFF", b["accent"]) >= 4.5 else b["ink"]
-    css = CSS % {"paper": paper, "height": height, "body": f'{json.dumps(cfg["brand"]["font"])}, {BODY_STACK}',
+    font = css_fonts(cfg["brand"]["font"])     # sanitised: a font name cannot close the rule or the <style>
+    css = CSS % {"paper": paper, "height": height, "body": f'{font + ", " if font else ""}{BODY_STACK}',
                  "display": DISPLAY_STACK, "ink": ink["bg"], "paper_colour": ink["fg"], "pop": ink["pop"],
                  "primary": b["primary"], "heading": heading}
     bands = "".join(f'<i style="background:{c};width:{w}%"></i>'

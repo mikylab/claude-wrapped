@@ -304,6 +304,17 @@ class TestReview(OutputCase):
         self.assertNotIn("Claude Code sessions", page)
         self.assertTrue(verify.verify(page, facts, {})["ok"])
 
+    def test_brand_font_cannot_break_out_of_the_style(self):
+        import copy
+        cfg = copy.deepcopy(self.cfg)
+        cfg["brand"]["font"] = 'Evil"}</style><script>alert(1)</script>{'
+        page = self.br.build(cfg, self.facts, self.answers, "## Year in Summary\n")
+        style = page.split("<style>")[1].split("</style>")[0]
+        self.assertNotIn("<", style)
+        self.assertNotIn("<script>alert", page)
+        self.assertIn('font: 9pt "Evilstylescriptalert1script", system-ui', style)
+        self.assertTrue(verify.verify(page, self.facts, self.answers)["ok"])
+
     def test_unconfirmed_numbers(self):
         got = self.br.unconfirmed_numbers(REVIEW_MD, self.facts, self.answers)
         # 40 and 6 are in the person's answers; 2027 and 85 are in nothing; list markers are not numbers

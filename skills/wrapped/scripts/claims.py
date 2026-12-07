@@ -100,11 +100,13 @@ class Claims:
     def __init__(self, facts: dict, answers: dict):
         self.data = {"facts": facts, "answers": answers}
         self.items: list[dict] = []
+        self.warnings: list[str] = []
         self.card = ""
 
     def has(self, path: str, source: str = "facts") -> bool:
+        """Something to show: not absent, empty, zero, or text that is only whitespace."""
         v = resolve(self.data[source], path, None)
-        return v not in (None, "", [], {}, 0)
+        return v not in (None, "", [], {}, 0) and not (isinstance(v, str) and not v.strip())
 
     def get(self, path: str, source: str = "facts", default=None):
         return resolve(self.data[source], path, default)
