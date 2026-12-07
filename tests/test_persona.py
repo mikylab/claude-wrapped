@@ -47,7 +47,7 @@ class TestAnimals(unittest.TestCase):
             (False, True, True): "ant", (False, True, False): "beaver",
             (False, False, True): "bee", (False, False, False): "elephant",
             (True, True, True): "woodpecker", (True, True, False): "bear",
-            (True, False, True): "hummingbird", (True, False, False): "octopus",
+            (True, False, True): "squirrel", (True, False, False): "octopus",
         }
         for (bursty, focused, small), animal in cases.items():
             with self.subTest(animal=animal):
@@ -72,6 +72,41 @@ class TestAnimals(unittest.TestCase):
         f["totals"]["by_day"]["2026-01-01"] = 3          # 7 of 15: just under half
         f["totals"]["commits"] = f["repos"][0]["mine"]["commits"] = 15
         self.assertEqual(persona.choose(f)["style"]["rhythm"], "steady")
+
+    def on_the_line(self, **over):
+        """Facts within a whisker of all three cut-offs: rhythm 0.52, range 0.58, 2.0 files per commit."""
+        f = facts(days=25, repos=(58, 42), files=over.pop("files", 2.0), **over)
+        counts = [12, 10, 10, 10, 10] + [3] * 8 + [2] * 12  # busiest fifth (5 of 25 days) hold 52 of 100
+        f["totals"]["by_day"] = {f"2026-01-{i + 1:02d}": k for i, k in enumerate(counts)}
+        return f
+
+    def test_cat_when_impossible_to_sort(self):
+        p = persona.choose(self.on_the_line())
+        self.assertLessEqual(abs(p["rhythm_share"] - persona.BURSTY), persona.CAT_MARGIN)
+        self.assertEqual((p["animal"], p["word"]), ("cat", "Unbothered"))
+
+    def test_no_cat_when_one_measure_is_clear(self):
+        self.assertNotEqual(persona.choose(self.on_the_line(files=4.0))["animal"], "cat")
+        f = self.on_the_line()
+        f["repos"] = [{"label": "a", "mine": {"commits": 90}}, {"label": "b", "mine": {"commits": 10}}]
+        self.assertNotEqual(persona.choose(f)["animal"], "cat")
+
+    def test_cat_files_margin_is_half_a_file(self):
+        self.assertEqual(persona.choose(self.on_the_line(files=2.5))["animal"], "cat")
+        self.assertNotEqual(persona.choose(self.on_the_line(files=2.6))["animal"], "cat")
+
+    def test_hatchling_beats_cat(self):
+        f = self.on_the_line()
+        f["totals"]["active_days"] = 9
+        self.assertEqual(persona.choose(f)["animal"], "hatchling")
+
+    def test_cat_teammate_is_the_opposite_of_the_animal_underneath(self):
+        p = persona.choose(self.on_the_line())        # underneath: bursty (0.52), roaming (0.58), small (2.0)
+        self.assertEqual(p["style"], {"rhythm": "bursty", "range": "roaming", "size": "small"})
+        under = persona.ANIMALS[(p["style"]["rhythm"] == "bursty", p["style"]["range"] == "focused",
+                                 p["style"]["size"] == "small")][0]
+        opposite = {v[0]: k for k, v in persona.ANIMALS.items()}[under]
+        self.assertEqual(p["teammate"]["animal"], persona.ANIMALS[tuple(not x for x in opposite)][0])
 
     def test_hatchling_below_ten_active_days(self):
         p = persona.choose(facts(days=9, repos=(30,)))

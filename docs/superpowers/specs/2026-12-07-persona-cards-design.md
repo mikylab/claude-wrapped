@@ -222,3 +222,7 @@ verified number.
   works 8 to 5 and would all be bees. Time of day became the sky and a tag.
 - 2026-12-07: a third measure, commit size, takes it from 4 to 8 animals, plus a Hatchling for anyone with fewer
   than 10 active days, so a team spreads across more animals.
+- 2026-12-07 (art review): the squirrel ("Scurrying") replaces the hummingbird; the bear is a polar bear. A hidden
+  **cat** ("Unbothered") replaces whatever animal you'd have been when you are impossible to sort: within 0.05
+  of the rhythm and range cut-offs and within 0.5 files of the size cut-off. A Hatchling stays a Hatchling. The
+  cat's teammate is the opposite of the animal underneath. The cat isn't advertised anywhere.

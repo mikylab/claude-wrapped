@@ -27,12 +27,17 @@ ANIMALS = {
     (False, False, False): ("elephant", "Unstoppable"),
     (True, True, True): ("woodpecker", "Rapid-fire"),
     (True, True, False): ("bear", "Feast-or-famine"),
-    (True, False, True): ("hummingbird", "Darting"),
+    (True, False, True): ("squirrel", "Scurrying"),
     (True, False, False): ("octopus", "Many-armed"),
 }
 HATCHLING = ("hatchling", "Fresh")
 HATCHLING_TEAMMATE = "elephant"
-STYLE_WORD = {animal: word for animal, word in [*ANIMALS.values(), HATCHLING]}
+# the hidden one: within CAT_MARGIN of the rhythm and range cut-offs and CAT_FILES_MARGIN of the size cut-off,
+# so impossible to sort. Its teammate is the opposite of the animal it would otherwise have been.
+CAT = ("cat", "Unbothered")
+CAT_MARGIN = 0.05
+CAT_FILES_MARGIN = 0.5
+STYLE_WORD = {animal: word for animal, word in [*ANIMALS.values(), HATCHLING, CAT]}
 
 # area -> (name, gear); gear keys are art.GEARS
 AREAS = {
@@ -98,6 +103,9 @@ def choose(git: dict) -> dict | None:
     else:
         animal = ANIMALS[(bursty, focused, small)][0]
         mate = ANIMALS[(not bursty, not focused, not small)][0]
+        if (abs(rhythm_share - BURSTY) <= CAT_MARGIN and abs(range_share - FOCUSED) <= CAT_MARGIN
+                and abs(files - SMALL_FILES) <= CAT_FILES_MARGIN):
+            animal = CAT[0]
 
     by_hour = {int(h): k for h, k in t.get("by_hour", {}).items()}
     peak = max(_hours(part), key=lambda h: (by_hour.get(h, 0), -_hours(part).index(h)))
