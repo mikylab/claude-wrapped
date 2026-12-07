@@ -368,6 +368,22 @@ class TestFailuresAreFriendly(FixtureCase):
             with self.subTest(name):
                 self.assert_one_line(*self.run_main(self.settings_folder(name, text)), needle)
 
+    def test_utc_needs_no_time_zone_database(self):
+        # Python from python.org on Windows has no zone database without the tzdata package; UTC must still work
+        import datetime as dt
+        import zoneinfo
+        from unittest import mock
+
+        def no_database(key):
+            raise zoneinfo.ZoneInfoNotFoundError(key)
+        with mock.patch.object(zoneinfo, "ZoneInfo", no_database):
+            for name in ("UTC", "utc", "Etc/UTC", "GMT"):
+                with self.subTest(name):
+                    _, _, tz = collect_git.parse_window(self.cfg(window={"timezone": name}))
+                    self.assertEqual(tz, dt.timezone.utc)
+            with self.assertRaises(config.ConfigError):
+                collect_git.parse_window(self.cfg(window={"timezone": "America/Denver"}))
+
     def test_unknown_timezone_is_a_config_error(self):
         with self.assertRaises(config.ConfigError) as cm:
             collect_git.parse_window(self.cfg(window={"timezone": "Mars/Olympus_Mons"}))
