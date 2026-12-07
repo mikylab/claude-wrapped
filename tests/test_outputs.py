@@ -274,6 +274,45 @@ class TestReview(OutputCase):
         self.assertNotIn('href="javascript', h)
         self.assertIn("&lt;script&gt;", h)
 
+    def test_ordered_lists_keep_their_numbers(self):
+        h = self.br.md_to_html("3. third\n4. fourth\n")
+        self.assertIn('<ol start="3"><li>third</li><li>fourth</li></ol>', h)
+        h = self.br.md_to_html("1. one\n\n2. two\n\n3. three\n\nAfter.")
+        self.assertIn("<ol><li>one</li><li>two</li><li>three</li></ol>", h)
+        self.assertIn("<p>After.</p>", h)
+        h = self.br.md_to_html("5. five\n\n   more of five\n\n6. six\n   - nested\n\n7. seven")
+        self.assertEqual(h.count("<ol"), 1, h)
+        self.assertIn('<ol start="5"><li>five more of five</li><li>six<ul><li>nested</li></ul></li><li>seven</li></ol>',
+                      h)
+        h = self.br.md_to_html("1. one\n\n- bullet\n")              # a different kind of list is a new list
+        self.assertIn("<ol><li>one</li></ol>", h)
+        self.assertIn("<ul><li>bullet</li></ul>", h)
+        self.assertNotIn("start=", self.br.md_to_html("1. one\n2. two"))
+
+    def test_headings_keep_a_trailing_hash_that_is_part_of_a_word(self):
+        h = self.br.md_to_html("## Learned C#\n\n### F# and C# ##\n\n## Closed ##\n\n# Title #")
+        for needle in ("<h2>Learned C#</h2>", "<h3>F# and C#</h3>", "<h2>Closed</h2>", "<h1>Title</h1>"):
+            self.assertIn(needle, h)
+
+    def test_fenced_code_is_code(self):
+        h = self.br.md_to_html("Before.\n```sql\n## not a heading\n- not a list\n<b>x</b> & **y**\n\n1. no\n```\n"
+                               "After.\n\n~~~\nplain\n~~~")
+        self.assertIn('<pre><code>## not a heading\n- not a list\n&lt;b&gt;x&lt;/b&gt; &amp; **y**\n\n1. no'
+                      '</code></pre>', h)
+        self.assertIn("<pre><code>plain</code></pre>", h)
+        for bad in ("<h2>", "<ul>", "<ol>", "<b>", "<strong>"):
+            self.assertNotIn(bad, h)
+        self.assertIn("<p>Before.</p>", h)
+        self.assertIn("<p>After.</p>", h)
+        self.assertIn("<pre><code>left open</code></pre>", self.br.md_to_html("```\nleft open"))
+
+    def test_protocol_relative_links_are_text(self):
+        for url in ("//evil.example/x", "/\\evil.example/x", "\\\\evil.example\\x"):
+            h = self.br.md_to_html(f"[x]({url})")
+            self.assertNotIn("<a ", h, url)
+        for url in ("/docs/a", "./a", "../a", "notes/a.md", "#top", "https://example.com/a"):
+            self.assertIn(f'<a href="{url}">', self.br.md_to_html(f"[x]({url})"), url)
+
     def test_snake_case_and_stars_survive(self):
         h = self.br.md_to_html("the load_ridership_data job, 2 * 3 * 4, and a_b_c")
         self.assertNotIn("<em>", h)
