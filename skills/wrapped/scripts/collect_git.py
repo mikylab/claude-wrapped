@@ -148,7 +148,10 @@ def parse_window(cfg: dict):
         raise cfgmod.ConfigError("window.end is before window.start")
     tzname = w.get("timezone", "commit")
     tz = None
-    if tzname not in ("commit", "", None):
+    if str(tzname).upper() in UTC_NAMES:
+        # built in, so it works without a zone database (Python from python.org on Windows has none of its own)
+        tz = dt.timezone.utc
+    elif tzname not in ("commit", "", None):
         import zoneinfo
         try:
             tz = zoneinfo.ZoneInfo(str(tzname))
@@ -158,6 +161,9 @@ def parse_window(cfg: dict):
                                      f"Check the name (like \"America/Denver\"), run `pip install tzdata`, or "
                                      f"set timezone = \"commit\"") from None
     return start, end, tz
+
+
+UTC_NAMES = {"UTC", "ETC/UTC", "GMT", "ETC/GMT", "Z", "ZULU", "UNIVERSAL", "ETC/UNIVERSAL"}
 
 
 def local_time(iso: str, tz) -> dt.datetime:

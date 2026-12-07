@@ -42,6 +42,11 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 - `facts.json` is now schema 3: new totals `median_files_per_commit`, `commits_touching_docs`, `docs_commit_share`,
   and a `persona` section. With an older `facts.json` the two persona cards are skipped; rerun to add them.
 
+## What's new in 0.2.2
+
+- Runs on Python 3.11 again (0.2 and 0.2.1 needed 3.12 or later, though they asked for 3.11).
+- `timezone = "UTC"` works on Windows without installing `tzdata`.
+
 ## What's new in 0.2.1
 
 Fixes from a review of the 0.2 beta:

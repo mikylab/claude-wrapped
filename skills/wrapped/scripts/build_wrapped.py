@@ -704,6 +704,9 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
         report.append({"card": key, "built": True, **({"warnings": warnings} if warnings else {})})
 
     name = str(facts.get("person", {}).get("name") or "").strip() or "Your year"
+    # "<" escaped so no claim text can close the script tag; built here because Python 3.11 allows no backslash
+    # inside an f-string's braces
+    claims_json = json.dumps(K.items).replace("<", "\\u003c")
     font = css_fonts(cfg["brand"]["font"])
     display = css_fonts(cfg["brand"].get("display_font"))
     css = (TEMPLATES / "wrapped.css").read_text(encoding="utf-8")
@@ -734,7 +737,7 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
 {"".join(sections)}
 </main>
 <div class="nav"><button type="button">Back</button><output aria-live="polite"></output><button type="button">Next</button></div>
-<script type="application/json" id="wrapped-claims">{json.dumps(K.items).replace("<", "\\u003c")}</script>
+<script type="application/json" id="wrapped-claims">{claims_json}</script>
 <script>
 {js}
 </script>
