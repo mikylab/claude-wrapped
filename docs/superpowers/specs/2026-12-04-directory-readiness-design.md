@@ -65,6 +65,8 @@ Considered for how the PDF and video get rendered:
 - Look *(my call, to be shown to Mikyla as an image before it is committed)*: a rounded square in the ember
   near-black, the story page's progress ticks along the top, and three stacked flat bands (orange, violet,
   cream) of growing width, echoing the "top genres" card. No letters, no logos, legible at 32 px.
+- *Amended 2026-12-07:* the chosen design is a cream gift tag with a terminal prompt (`>_`) on an orange field,
+  replacing the bands design above.
 
 ### 2. Year in Review PDF
 

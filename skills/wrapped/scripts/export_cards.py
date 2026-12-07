@@ -10,6 +10,7 @@ import argparse
 import concurrent.futures
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,7 +56,11 @@ def main(argv=None) -> int:
     if not page.is_file():
         print(f"no wrapped.html in {out.as_posix()}: run run.py first")
         return 1
-    cfg = cfgmod.load(out / "wrapped.toml")
+    try:
+        cfg = cfgmod.load(out / "wrapped.toml")
+    except (cfgmod.ConfigError, tomllib.TOMLDecodeError, OSError) as exc:
+        print(f"cards:    settings: {exc}")
+        return 1
     found = browsermod.find_browser(cfg)
     if not found:
         print("no Chrome, Edge or Chromium found, so no card images (set outputs.browser to point at one)")

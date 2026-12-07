@@ -9,7 +9,7 @@
     {
       "name": "wrapped",
       "source": "./",
-      "description": "Your year of coding as a tap-through story page, from git and Claude Code usage."
+      "description": "Your year of coding as a tap-through story page, a formal Year in Review PDF and a short video (experimental), built from your git commits and Claude Code usage. Works with no setup; privacy-first, metadata only."
     }
   ]
 }

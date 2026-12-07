@@ -78,7 +78,7 @@ display_font = ""            # big type; empty = heavy condensed system font
 logo    = ""
 
 [video]                      # experimental; needs Playwright and ffmpeg
-seconds = 30                 # 1 to 600
+seconds = 30                 # 1 to 600; the video runs exactly this long, to the frame (1/30 s)
 music = true                 # original synthesized score, never existing songs; false = silent
 seed = 2026                  # same seed → identical video
 # The highlights. Cards that were skipped on the page drop out and the rest share the time.

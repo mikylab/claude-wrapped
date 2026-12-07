@@ -1,5 +1,7 @@
 # /wrapped
 
+<img src="assets/icon.png" width="96" alt="The /wrapped icon: a cream gift tag with a terminal prompt on an orange field">
+
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
 1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 20 cards, plus one 1080×1920 PNG per
@@ -66,7 +68,9 @@ or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wra
   `review.html` and use Print, then Save as PDF). To point at a specific browser, set `outputs.browser` or the
   `WRAPPED_BROWSER` environment variable.
 - **The video (experimental)** also needs Playwright and [ffmpeg](https://ffmpeg.org/download.html):
-  `pip install playwright && playwright install chromium`.
+  `pip install playwright` (then `python -m playwright install chromium` only if you have no Chrome or Edge), and
+  ffmpeg via `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS) or `sudo apt install ffmpeg`
+  (Linux, or your system's package manager).
 
 ## Privacy & settings
 

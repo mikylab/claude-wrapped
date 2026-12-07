@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -228,8 +229,8 @@ def main(argv=None) -> int:
     out = Path(cfgmod.expand(a.out_dir))
     try:
         cfg = cfgmod.load(out / "wrapped.toml")
-    except cfgmod.ConfigError as exc:
-        print(f"video:    {exc}")
+    except (cfgmod.ConfigError, tomllib.TOMLDecodeError, OSError) as exc:
+        print(f"video:    settings: {exc}")
         return 1
     if not cfg["outputs"]["video"]:
         print("video:    switched off (outputs.video = false in wrapped.toml), nothing built")
@@ -238,9 +239,14 @@ def main(argv=None) -> int:
     if not page_path.is_file() or not (out / "facts.json").is_file():
         print(f"video:    no wrapped.html and facts.json in {out.as_posix()}: run run.py first")
         return 1
-    page = page_path.read_text(encoding="utf-8")
-    facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-    answers = json.loads((out / "answers.json").read_text(encoding="utf-8")) if (out / "answers.json").is_file() else {}
+    try:
+        page = page_path.read_text(encoding="utf-8")
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8"))
+                   if (out / "answers.json").is_file() else {})
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+        print(f"video:    could not read the page, facts.json or answers.json in {out.as_posix()}: {exc}")
+        return 1
     result = verify_page(page, facts, answers)
     if not result["ok"]:
         for line in result["problems"]:
@@ -253,8 +259,9 @@ def main(argv=None) -> int:
     wanted = cfg["video"]["cards"]
     cards = [k for k in wanted if k in built]
     if not cards:
+        such = f"; name some that are, such as {', '.join(built[:3])}" if built else ""
         print(f"video:    none of the cards in video.cards ({', '.join(wanted) or 'empty'}) are on the page, they were "
-              f"all skipped; name some that are, such as {', '.join(built[:3])}")
+              f"all skipped{such}")
         return 1
     try:
         p = plan(cards, cfg["video"]["seconds"])

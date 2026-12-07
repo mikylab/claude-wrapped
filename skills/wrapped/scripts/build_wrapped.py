@@ -305,7 +305,11 @@ A rough guide to scale, not a word count.</p>''', None
 def card_unreleased(K: Claims):
     base = "git.loose_ends"
     if not K.has(base + ".repos"):
-        return None, "loose ends are switched off (privacy.loose_ends)"
+        if K.get("privacy_manifest.settings.loose_ends") is False:
+            return None, "loose ends are switched off (privacy.loose_ends)"
+        if K.get(base + ".repos") == 0:
+            return None, "no repos were checked for loose ends"
+        return None, "no loose-ends counts in the facts"
     kinds = [("unmerged_branches", "unmerged branch", "unmerged branches"),
              ("unpushed_commits", "unpushed commit", "unpushed commits"),
              ("uncommitted_files", "uncommitted file", "uncommitted files")]
@@ -510,9 +514,11 @@ def card_summary(K: Claims):
     if K.has("claude.sessions"):
         cells.append((K.show("claude.sessions"), "Claude Code " + plural(K.get("claude.sessions"), "session")))
     if K.has("git.totals.commits_touching_tests"):
-        cells.append((K.show("git.totals.commits_touching_tests"), "commits touching tests"))
+        cells.append((K.show("git.totals.commits_touching_tests"),
+                      plural(K.get("git.totals.commits_touching_tests"), "commit") + " touching tests"))
     if K.has("git.totals.claude_assisted_commits"):
-        cells.append((K.show("git.totals.claude_assisted_commits"), "commits co-written with Claude"))
+        cells.append((K.show("git.totals.claude_assisted_commits"),
+                      plural(K.get("git.totals.claude_assisted_commits"), "commit") + " co-written with Claude"))
     grid = "".join(f'<div class="stat"><b>{v}</b><span>{e(label)}</span></div>' for v, label in cells)
     top = ""
     if K.has("git.repos.0.mine.commits"):

@@ -61,7 +61,9 @@ def _headless(browser: str, args: list[str], timeout: float) -> bool:
         cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                "--disable-extensions", "--hide-scrollbars", f"--user-data-dir={profile}", *args]
         try:
-            subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
+            # no pipes: a browser's child processes can hold a pipe open past the timeout and hang the wait (Windows)
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
             return False
     return True

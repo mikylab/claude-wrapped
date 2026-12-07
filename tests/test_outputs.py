@@ -378,24 +378,26 @@ class TestBuildVideo(OutputCase):
             self.skipTest("Playwright or ffmpeg is not installed")
         out = self.copy_out("video render é", '\n[video]\nseconds = 2\ncards = ["intro", "total"]\n')
         code, text = self.run_main(out)
-        if code != 0 and "could not start" in text:
-            self.skipTest("Playwright could not start a browser here")
+        if code != 0 and ("could not start" in text or "could not render" in text):
+            self.skipTest("Playwright could not start or render a browser here: " + text.strip())
         self.assertEqual(code, 0, text)
         mp4 = out / "wrapped.mp4"
         self.assertTrue(mp4.is_file())
         self.assertEqual(mp4.read_bytes()[4:8], b"ftyp")
         ffmpeg = Path(self.bv.find_ffmpeg())
-        probe = str(ffmpeg.with_name("ffprobe" + ffmpeg.suffix))
-        if Path(probe).is_file():
-            import subprocess
-            info = json.loads(subprocess.run(
-                [probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(mp4)],
-                capture_output=True, text=True, check=True).stdout)
-            v = next(s for s in info["streams"] if s["codec_type"] == "video")
-            a = next(s for s in info["streams"] if s["codec_type"] == "audio")
-            self.assertEqual((v["codec_name"], v["width"], v["height"], v["pix_fmt"]), ("h264", 1080, 1920, "yuv420p"))
-            self.assertEqual(a["codec_name"], "aac")
-            self.assertAlmostEqual(float(info["format"]["duration"]), 2, delta=0.1)
+        probe = ffmpeg.with_name("ffprobe" + ffmpeg.suffix)
+        probe = str(probe) if probe.is_file() else shutil.which("ffprobe")
+        if not probe:
+            self.skipTest("video rendered, but ffprobe is not installed to check its codecs")
+        import subprocess
+        info = json.loads(subprocess.run(
+            [probe, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(mp4)],
+            capture_output=True, text=True, check=True).stdout)
+        v = next(s for s in info["streams"] if s["codec_type"] == "video")
+        a = next(s for s in info["streams"] if s["codec_type"] == "audio")
+        self.assertEqual((v["codec_name"], v["width"], v["height"], v["pix_fmt"]), ("h264", 1080, 1920, "yuv420p"))
+        self.assertEqual(a["codec_name"], "aac")
+        self.assertAlmostEqual(float(info["format"]["duration"]), 2, delta=0.1)
 
 
 if __name__ == "__main__":

@@ -92,7 +92,8 @@
     window.__film = (t) => {
       t = Math.max(0, Number(t) || 0);
       const i = Math.min(reel.length - 1, Math.floor(t / per + 1e-9));
-      reel.forEach((c, n) => c.classList.toggle("is-active", n === i));
+      // by element, not position: a card listed twice must not switch itself off
+      reel.forEach((c) => c.classList.toggle("is-active", c === reel[i]));
       root.style.setProperty("--film-t", (t - i * per).toFixed(4) + "s");
       return reel[i] ? reel[i].dataset.card : null;
     };

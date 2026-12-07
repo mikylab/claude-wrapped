@@ -150,7 +150,9 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/build_review.py" --out-dir <out>
 
 This writes `review.html` and `review.pdf` (paper size from `review.paper`: `Letter` or `A4`), checks the numbers
 page against `facts.json`, and lists any number in the prose that is in neither `facts.json` nor `answers.json`:
-confirm each with the person or mark it unconfirmed, then rebuild. The PDF uses an installed Chrome, Edge or
+confirm each with the person or mark it unconfirmed, then rebuild. That check lists only numbers that appear
+nowhere in the facts, so small numbers (hours, days, versions) may pass unflagged: read the numbers yourself too.
+The PDF uses an installed Chrome, Edge or
 Chromium; with none found it says so in one line and `review.html` is still written (Print, then Save as PDF).
 Never write the prose for them unprompted, and never edit `review.html` by hand.
 
@@ -165,11 +167,13 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/build_video.py" --out-dir <out>
 
 Writes `<out>/wrapped.mp4`: 1080x1920, `video.seconds` long (default 30), with an original synthesized score
 (`video.music = false` for silent), from the cards in `video.cards`. It needs Playwright and ffmpeg, which nothing
-else does. If either is missing the script prints the install steps (`pip install playwright && playwright install
-chromium`, and ffmpeg from ffmpeg.org): pass those on, and don't treat it as a failure of the rest.
+else does. If either is missing the script prints the install steps: pass those on, and don't treat it as a
+failure of the rest. They are `pip install playwright` (plus `python -m playwright install chromium` only when
+there is no Chrome or Edge), and ffmpeg via `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS)
+or `sudo apt install ffmpeg` (Linux, or the system's package manager).
 
 ### 7. Before you finish
 
-State what the page does not cover: uncommitted or unpushed work (`loose_ends` in `facts.json`), repos not
-included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped,
+State what the page does not cover: what is in uncommitted or unpushed work, beyond the counts on the Unreleased
+card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped,
 redactions applied).

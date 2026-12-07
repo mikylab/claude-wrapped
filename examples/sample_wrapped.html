@@ -386,7 +386,7 @@ repos stood when this was made. Counts only.</p></div></section><section class="
 <p class="fine" style="margin-top:4cqw">Your day, hour by hour. Your commits are thickest from 5 pm to 9 pm,
 and 33% of them are mostly Python.
 The quote is a principle you gave.</p></div></section><section class="card" data-card="summary" aria-label="Summary" style="--bg:#F6EDE0;--fg:#1B1614;--pop:#5B3DF5;--chrome-on:#1B1614"><div class="card-body"><p class="say">Jordan Lee, wrapped</p>
-<div class="stats"><div class="stat wide"><b class="fit" style="font-size:10.8cqw">transit-pipeline</b><span>most played project</span></div><div class="stat"><b>12</b><span>commits</span></div><div class="stat"><b>2</b><span>repos</span></div><div class="stat"><b>10</b><span>active days</span></div><div class="stat"><b>2</b><span>day streak</span></div><div class="stat"><b>4</b><span>Claude Code sessions</span></div><div class="stat"><b>2</b><span>commits touching tests</span></div><div class="stat"><b>1</b><span>commits co-written with Claude</span></div></div>
+<div class="stats"><div class="stat wide"><b class="fit" style="font-size:10.8cqw">transit-pipeline</b><span>most played project</span></div><div class="stat"><b>12</b><span>commits</span></div><div class="stat"><b>2</b><span>repos</span></div><div class="stat"><b>10</b><span>active days</span></div><div class="stat"><b>2</b><span>day streak</span></div><div class="stat"><b>4</b><span>Claude Code sessions</span></div><div class="stat"><b>2</b><span>commits touching tests</span></div><div class="stat"><b>1</b><span>commit co-written with Claude</span></div></div>
 <p class="fine push">2026. Your commits only.</p></div></section>
 </main>
 <div class="nav"><button type="button">Back</button><output aria-live="polite"></output><button type="button">Next</button></div>
@@ -486,7 +486,8 @@ The quote is a principle you gave.</p></div></section><section class="card" data
     window.__film = (t) => {
       t = Math.max(0, Number(t) || 0);
       const i = Math.min(reel.length - 1, Math.floor(t / per + 1e-9));
-      reel.forEach((c, n) => c.classList.toggle("is-active", n === i));
+      // by element, not position: a card listed twice must not switch itself off
+      reel.forEach((c) => c.classList.toggle("is-active", c === reel[i]));
       root.style.setProperty("--film-t", (t - i * per).toFixed(4) + "s");
       return reel[i] ? reel[i].dataset.card : null;
     };

@@ -182,6 +182,9 @@ def validate(cfg: dict) -> None:
         unknown = set(cfg[where]["cards"]) - set(DEFAULTS["outputs"]["cards"])
         if unknown:
             raise ConfigError(f"unknown cards in {where}.cards: {sorted(unknown)}")
+    twice = sorted({c for c in cfg["video"]["cards"] if cfg["video"]["cards"].count(c) > 1})
+    if twice:
+        raise ConfigError(f"video.cards lists a card more than once: {twice}")
     seconds = cfg["video"]["seconds"]
     if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 600:
         raise ConfigError(f"video.seconds must be a number from 1 to 600, got {seconds!r}")

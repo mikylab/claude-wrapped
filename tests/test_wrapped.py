@@ -135,6 +135,38 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual(cfg["video"]["cards"], ["intro", "total", "projects", "genres", "busiest_month", "clock",
                                                  "claude", "instruments", "persona", "summary"])
 
+    def test_duplicate_video_cards_are_rejected(self):
+        with self.assertRaises(config.ConfigError) as ctx:
+            self.make(video={"cards": ["intro", "total", "intro"]})
+        self.assertIn("video.cards", str(ctx.exception))
+        self.assertNotIn("\n", str(ctx.exception))
+
+    def test_summary_counts_take_the_singular(self):
+        cfg = config.load(self.fx["config"], overrides={"window": {"timezone": "UTC"}}, user_config=None)
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["git"]["totals"]["claude_assisted_commits"] = 1
+        facts["git"]["totals"]["commits_touching_tests"] = 1
+        page, _ = build_wrapped.build(cfg, facts, answers)
+        summary = self.card(page, "summary")
+        self.assertIn("<span>commit touching tests</span>", summary)
+        self.assertIn("<span>commit co-written with Claude</span>", summary)
+        self.assertNotIn("commits touching tests", summary)
+        self.assertNotIn("commits co-written with Claude", summary)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_unreleased_skip_reason_names_the_real_cause(self):
+        cfg = config.load(self.fx["config"], overrides={"window": {"timezone": "UTC"}}, user_config=None)
+        _, report, *_ = self.make(privacy={"loose_ends": False})
+        reasons = {r["card"]: r["reason"] for r in report if not r["built"]}
+        self.assertIn("privacy.loose_ends", reasons["unreleased"])
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["git"]["loose_ends"]["repos"] = 0
+        _, report = build_wrapped.build(cfg, facts, answers)
+        reasons = {r["card"]: r["reason"] for r in report if not r["built"]}
+        self.assertNotIn("switched off", reasons["unreleased"])
+
     def test_user_can_cut_cards(self):
         page, report, *_ = self.make(outputs={"cards": ["intro", "total", "summary"]})
         self.assertEqual([r["card"] for r in report], ["intro", "total", "summary"])

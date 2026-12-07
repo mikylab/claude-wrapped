@@ -16,6 +16,7 @@ import html
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -351,15 +352,24 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     cfgmod.safe_console()
     out = Path(cfgmod.expand(a.out_dir))
-    cfg = cfgmod.load(out / "wrapped.toml")
+    try:
+        cfg = cfgmod.load(out / "wrapped.toml")
+    except (cfgmod.ConfigError, tomllib.TOMLDecodeError, OSError) as exc:
+        print(f"review:   settings: {exc}")
+        return 1
     if not cfg["outputs"]["review"]:
         print("review:   switched off (outputs.review = false in wrapped.toml), nothing built")
         return 0
     if not (out / "facts.json").is_file():
         print(f"review:   no facts.json in {out.as_posix()}: run run.py first")
         return 1
-    facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-    answers = json.loads((out / "answers.json").read_text(encoding="utf-8")) if (out / "answers.json").is_file() else {}
+    try:
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8"))
+                   if (out / "answers.json").is_file() else {})
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+        print(f"review:   could not read facts.json or answers.json in {out.as_posix()}: {exc}")
+        return 1
     source = out / "review.md"
     if a.init:
         if source.exists():
