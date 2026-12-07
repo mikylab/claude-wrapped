@@ -179,7 +179,7 @@ def config_inventory(home: Path) -> dict:
     plugins_file = home / "plugins" / "installed_plugins.json"
     if plugins_file.is_file():
         try:
-            data = json.loads(plugins_file.read_text(encoding="utf-8"))
+            data = json.loads(plugins_file.read_text(encoding="utf-8-sig"))   # -sig: a BOM is skipped
             plugs = data.get("plugins", data) if isinstance(data, dict) else {}
             inv["plugins"] = sorted(k.split("@")[0] for k in plugs) if isinstance(plugs, dict) else []
         except (json.JSONDecodeError, OSError):
@@ -187,8 +187,8 @@ def config_inventory(home: Path) -> dict:
     settings = home / "settings.json"
     if settings.is_file():
         try:
-            s = json.loads(settings.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            s = json.loads(settings.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             s = {}
         inv["settings_keys"] = sorted(s.keys()) if isinstance(s, dict) else []
         hooks = s.get("hooks", {}) if isinstance(s, dict) else {}
