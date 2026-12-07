@@ -147,6 +147,10 @@ def choose(git: dict) -> dict | None:
         "style": {"rhythm": "bursty" if bursty else "steady", "range": "focused" if focused else "roaming",
                   "size": "small" if small else "big"},
         "rhythm_share": rhythm_share, "range_share": range_share, "files_per_commit": files,
+        "busiest_days": len(busiest), "active_days": len(days),
+        # close enough to a cut-off that the card says "just" (the same margins that make the cat)
+        "near": {"rhythm": abs(rhythm_share - BURSTY) <= CAT_MARGIN, "range": abs(range_share - FOCUSED) <= CAT_MARGIN,
+                 "size": abs(files - SMALL_FILES) <= CAT_FILES_MARGIN},
         "claude_share": round((t.get("claude_assisted_commits") or 0) / commits, 4),
         "cutoffs": {"bursty": BURSTY, "focused": FOCUSED, "small_files": SMALL_FILES},   # quoted on the card
         "part": part["key"], "peak_hour": peak, **_area_fields(area), "area_share": top_area["share"],

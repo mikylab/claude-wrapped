@@ -213,8 +213,19 @@ def display_person(name: str, mode: str, index: dict) -> str:
     return index[name]
 
 
+def main_branch(repo: Path) -> str:
+    """The repo's main branch: the remote's default, else main or master, else whatever is checked out."""
+    remote = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False).strip()
+    if remote:
+        return remote
+    for name in ("main", "master"):
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", check=False).strip():
+            return name
+    return git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).strip() or "HEAD"
+
+
 def loose_ends(repo: Path, exclude_paths: list[str]) -> dict:
-    default = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False).strip() or "HEAD"
+    default = main_branch(repo)
     branches = [b for b in git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").split() if b]
     unmerged = git(repo, "branch", "--no-merged", default, "--format=%(refname:short)", check=False).split()
     unpushed = 0

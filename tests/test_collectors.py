@@ -54,6 +54,21 @@ class FixtureCase(unittest.TestCase):
         return next(r for r in facts["repos"] if r["label"] == label)
 
 
+class TestLooseEndsBranch(unittest.TestCase):
+    """Unmerged means not in the main branch, whichever branch you happen to have checked out."""
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp(prefix="wrapped-le-"))
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        for args in (["init", "-q", "-b", "main"], ["config", "user.email", "a@example.com"],
+                     ["config", "user.name", "A"], ["commit", "-q", "--allow-empty", "-m", "one"],
+                     ["switch", "-q", "-c", "feature"], ["commit", "-q", "--allow-empty", "-m", "two"]):
+            subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+
+    def test_unmerged_is_measured_against_main_not_the_checked_out_branch(self):
+        self.assertEqual(collect_git.loose_ends(self.repo, [])["unmerged_branches"], 1)
+
+
 class TestGitCollector(FixtureCase):
     def test_author_filtering_excludes_teammates(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")

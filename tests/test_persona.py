@@ -73,6 +73,14 @@ class TestAnimals(unittest.TestCase):
         f["totals"]["commits"] = f["repos"][0]["mine"]["commits"] = 15
         self.assertEqual(persona.choose(f)["style"]["rhythm"], "steady")
 
+    def test_busiest_day_count_and_near_flags(self):
+        p = persona.choose(self.on_the_line())
+        self.assertEqual((p["busiest_days"], p["active_days"]), (5, 25))
+        self.assertEqual(p["near"], {"rhythm": True, "range": True, "size": True})
+        f = self.on_the_line(files=4.0)
+        f["repos"] = [{"label": "a", "mine": {"commits": 90}}, {"label": "b", "mine": {"commits": 10}}]
+        self.assertEqual(persona.choose(f)["near"], {"rhythm": True, "range": False, "size": False})
+
     def on_the_line(self, **over):
         """Facts within a whisker of all three cut-offs: rhythm 0.52, range 0.58, 2.0 files per commit."""
         f = facts(days=25, repos=(58, 42), files=over.pop("files", 2.0), **over)

@@ -554,18 +554,22 @@ def day_strip(K: Claims) -> str:
 
 def _traits(K: Claims, p: dict) -> str:
     """The three measures that picked the animal, each as a sentence with its number and its cut-off."""
-    s, c = p["style"], "persona.cutoffs"
+    s, c, near = p["style"], "persona.cutoffs", p.get("near") or {}
     quote = K.has(c + ".bursty")       # persona facts written before 0.3's cut-offs were stored just skip them
     files = K.show("persona.files_per_commit", "decimal1")
+    days = (f'Your <b>{K.show("persona.busiest_days")}</b> busiest days (of <b>{K.show("persona.active_days")}</b>)'
+            if K.has("persona.busiest_days") and K.has("persona.active_days") else "Your busiest days")
+    bursty = ("Half" if p["cutoffs"]["bursty"] == 0.5 else f'<b>{K.show(c + ".bursty", "pct")}</b>') if quote else ""
     rows = [
-        (s["rhythm"], f'Your busiest fifth of days held <b>{K.show("persona.rhythm_share", "pct")}</b> of your commits.',
-         f'Bursty starts at <b>{K.show(c + ".bursty", "pct")}</b>.' if quote else ""),
-        (s["range"], f'<b>{K.show("persona.range_share", "pct")}</b> of your commits were in one repo.',
-         f'Focused starts at <b>{K.show(c + ".focused", "pct")}</b>.' if quote else ""),
-        (s["size"], f'You typically change <b>{files}</b> {plural(p["files_per_commit"], "file")} per commit.',
-         f'Small is <b>{K.show(c + ".small_files")}</b> or fewer.' if quote else ""),
+        ("rhythm", f'{days} held <b>{K.show("persona.rhythm_share", "pct")}</b> of your commits.',
+         f'{bursty} or more is bursty.' if quote else ""),
+        ("range", f'<b>{K.show("persona.range_share", "pct")}</b> of your commits were in one repo.',
+         f'<b>{K.show(c + ".focused", "pct")}</b> or more is focused.' if quote else ""),
+        ("size", f'You typically change <b>{files}</b> {plural(p["files_per_commit"], "file")} per commit.',
+         f'<b>{K.show(c + ".small_files")}</b> or fewer files is small.' if quote else ""),
     ]
-    items = "".join(f'<li class="trait"><b>{TRAIT[k][0]}.</b> {said} <span>{cut}</span></li>' for k, said, cut in rows)
+    items = "".join(f'<li class="trait"><b>{TRAIT[s[k]][0]}{", just" if near.get(k) else ""}.</b> {said} '
+                    f'<span>{cut}</span></li>' for k, said, cut in rows)
     return f'<ul class="traits">{items}</ul>'
 
 

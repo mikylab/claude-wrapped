@@ -116,10 +116,13 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("Steady pace, one main repo, small commits.", card)
         text = self.plain(card)
         # each trait, the number that earned it, and the cut-off, as one sentence anyone can follow
-        for sentence in ("Steady. Your busiest fifth of days held 33% of your commits. Bursty starts at 50%.",
-                         "Focused. 83% of your commits were in one repo. Focused starts at 60%.",
-                         "Small. You typically change 1 file per commit. Small is 2 or fewer."):
+        p = facts["persona"]
+        for sentence in (f"Steady. Your {p['busiest_days']} busiest days (of {p['active_days']}) held 33% of your "
+                         "commits. Half or more is bursty.",
+                         "Focused. 83% of your commits were in one repo. 60% or more is focused.",
+                         "Small. You typically change 1 file per commit. 2 or fewer files is small."):
             self.assertIn(sentence, text)
+        self.assertNotIn("just", text)
         # only what explains the animal: no tests or Claude stats on this card
         self.assertNotIn("Claude", text)
         self.assertNotIn("tests", text.lower())
@@ -133,15 +136,37 @@ class WrappedCase(unittest.TestCase):
                                 rhythm_share=0.62, range_share=0.4, files_per_commit=3.5)
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
         text = self.plain(self.card(page, "persona"))
-        for sentence in ("Bursty. Your busiest fifth of days held 62% of your commits. Bursty starts at 50%.",
-                         "Roaming. 40% of your commits were in one repo. Focused starts at 60%.",
-                         "Big. You typically change 3.5 files per commit. Small is 2 or fewer."):
+        p = facts["persona"]
+        for sentence in (f"Bursty. Your {p['busiest_days']} busiest days (of {p['active_days']}) held 62% of your "
+                         "commits. Half or more is bursty.",
+                         "Roaming. 40% of your commits were in one repo. 60% or more is focused.",
+                         "Big. You typically change 3.5 files per commit. 2 or fewer files is small."):
             self.assertIn(sentence, text)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_persona_says_just_when_a_measure_is_near_its_cut_off(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"].update(rhythm_share=0.49, near={"rhythm": True, "range": False, "size": False})
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        text = self.plain(self.card(page, "persona"))
+        self.assertIn("Steady, just. Your", text)
+        self.assertIn("Focused. 83%", text)
+        self.assertNotIn("Small, just.", text)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_persona_facts_without_day_counts_still_build(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        for k in ("busiest_days", "active_days", "near"):
+            facts["persona"].pop(k, None)
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        self.assertIn("Your busiest days held 33% of your commits.", self.plain(self.card(page, "persona")))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_persona_card_builds_under_strict(self):
         page, _, facts, answers = self.make(privacy={"preset": "strict"})
-        self.assertIn("Focused starts at", self.plain(self.card(page, "persona")))
+        self.assertIn("or more is focused", self.plain(self.card(page, "persona")))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_teammate_is_named_by_what_they_bring(self):
@@ -191,7 +216,7 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("<b>83%</b>", self.card(page, "persona"))
         tampered = page.replace("<b>83%</b>", "<b>93%</b>", 1)
         self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
-        tampered = page.replace("Focused starts at <b>60%</b>", "Focused starts at <b>70%</b>", 1)
+        tampered = page.replace("<b>60%</b> or more is focused", "<b>70%</b> or more is focused", 1)
         self.assertNotEqual(tampered, page)
         self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
         facts = copy.deepcopy(facts)
