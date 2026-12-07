@@ -91,9 +91,9 @@ Then type `/wrapped` (`/wrapped:wrapped` also works if another command already u
 
 ## Permissions and your own rules
 
-While `/wrapped` runs, its own scripts (detect, settings, build, Year in Review, video) run without a permission
-prompt. `/wrapped check` runs the two collectors, which may still ask. Your own deny rules, hooks and CLAUDE.md
-rules always win over this.
+While `/wrapped` runs, its own scripts (detect, settings, build, Year in Review, video, and the collectors'
+read-nothing `--dry-run` for `/wrapped check`) run without a permission prompt. Your own deny rules, hooks and
+CLAUDE.md rules always win over this.
 
 If your rules stop Claude from reading Claude Code session files, Claude won't work around them. It gives you the
 one command to run yourself (it starts with `!`) and carries on from its output. Or leave Claude usage out: set

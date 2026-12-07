@@ -222,7 +222,8 @@ class SkillPermissionsCase(unittest.TestCase):
     """allowed-tools must pre-approve only this plugin's own scripts, and every one SKILL.md runs."""
 
     SKILL = ROOT / "skills" / "wrapped" / "SKILL.md"
-    RULE = r'Bash\((python3?) "\$\{CLAUDE_SKILL_DIR\}/scripts/([a-z_]+\.py)" \*\)'
+    # the collectors are pre-approved only in --dry-run mode (for /wrapped check); run.py does real collection
+    RULE = r'Bash\((python3?) "\$\{CLAUDE_SKILL_DIR\}/scripts/([a-z_]+\.py)"(?: --dry-run)? \*\)'
 
     def _parts(self):
         import re
@@ -238,10 +239,14 @@ class SkillPermissionsCase(unittest.TestCase):
             m = re.fullmatch(self.RULE, rule)
             self.assertIsNotNone(m, f"unexpected allowed-tools rule: {rule}")
             self.assertTrue((ROOT / "skills" / "wrapped" / "scripts" / m.group(2)).is_file(), rule)
+            # a collector reads git history or session files: only its read-nothing --dry-run is pre-approved
+            self.assertEqual(m.group(2).startswith("collect_"), " --dry-run " in rule, rule)
 
     def test_every_script_command_in_the_body_is_covered(self):
         re, rules, body = self._parts()
         allowed = {re.fullmatch(self.RULE, r).groups() for r in rules}
+        for m in re.finditer(r'"\$\{CLAUDE_SKILL_DIR\}/scripts/(collect_[a-z_]+\.py)"(.?.{0,10})', body):
+            self.assertTrue(m.group(2).startswith(" --dry-run"), f"{m.group(1)} without --dry-run in SKILL.md")
         run = set(re.findall(r'(python3?) "\$\{CLAUDE_SKILL_DIR\}/scripts/([a-z_]+\.py)"', body))
         self.assertTrue(run)
         for interp, script in run:

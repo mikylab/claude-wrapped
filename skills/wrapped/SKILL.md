@@ -13,6 +13,10 @@ allowed-tools:
   - Bash(python "${CLAUDE_SKILL_DIR}/scripts/build_review.py" *)
   - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/build_video.py" *)
   - Bash(python "${CLAUDE_SKILL_DIR}/scripts/build_video.py" *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/collect_git.py" --dry-run *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/collect_git.py" --dry-run *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/collect_claude.py" --dry-run *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/collect_claude.py" --dry-run *)
 ---
 
 The person typed: `/wrapped $ARGUMENTS`
@@ -24,7 +28,7 @@ The person typed: `/wrapped $ARGUMENTS`
 | `/wrapped` | **Make it.** Run steps 1 and 2 back to back with no question in between, then steps 3 and 4. |
 | `/wrapped configure` | **Change settings.** Run step 1 only, show the summary, and walk through what they want to change (identities, repos, window, privacy preset, theme, cards). Don't build unless they ask. |
 | `/wrapped configure <name> <value>` | **Change one setting now.** Run `python3 "${CLAUDE_SKILL_DIR}/scripts/settings.py" set <name> <value>` and show its output. No questions, no build. Names: `preset`, `theme`, `open`, `card-images`, `paper`, `video-seconds`, `music`. A bare `strict` or `standard` (e.g. `/wrapped configure strict`) means `preset <that>`: run `settings.py set strict`. `open` is the auto-open setting (`open on` / `open off`), not a preset. |
-| `/wrapped check` | **Show what would be read.** Run `collect_git.py --dry-run` and `collect_claude.py --dry-run` from the scripts folder, each with `--config <out>/wrapped.toml` (if `<out>/wrapped.toml` is missing, run step 1 first) and summarise. Read nothing else, build nothing. These two are not in `allowed-tools`, so Claude Code may ask before running them. |
+| `/wrapped check` | **Show what would be read.** If `<out>/wrapped.toml` is missing, run step 1 first. Then run `python3 "${CLAUDE_SKILL_DIR}/scripts/collect_git.py" --dry-run --config <out>/wrapped.toml` and `python3 "${CLAUDE_SKILL_DIR}/scripts/collect_claude.py" --dry-run --config <out>/wrapped.toml` (keep `--dry-run` first) and summarise. Read nothing else, build nothing. |
 | `/wrapped video` | **Make the video.** If `<out>/facts.json` or `<out>/wrapped.html` is missing, run step 2 first. Then run step 6 and give the `.mp4` as a clickable Markdown link from its `link:` line. If it prints install steps for Playwright or ffmpeg, pass them on. |
 | `/wrapped help` | **Show settings and commands.** Run `python3 "${CLAUDE_SKILL_DIR}/scripts/settings.py" show` and show its output as it is. No questions. |
 
