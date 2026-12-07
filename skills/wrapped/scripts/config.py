@@ -54,15 +54,22 @@ DEFAULTS: dict = {
         "review": True,
         "wrapped": True,
         "video": True,
+        "card_images": True,           # one PNG per card, when a browser is installed
+        "browser": "",                 # path to Chrome, Edge or Chromium; empty = find one
         "cards": [
-            "intro", "total", "projects", "genres", "busiest_month", "glow_up", "quality",
-            "claude", "collaborator", "biggest_hit", "tracklist", "persona", "summary",
+            "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
+            "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
+            "tracklist", "persona", "summary",
         ],
     },
+    "review": {"paper": "Letter"},     # Letter | A4
     # theme picks the palette; primary/accent/ink/paper override single colours of it when set
     "brand": {"theme": "ember", "primary": "", "accent": "", "ink": "", "paper": "",
               "font": "Inter", "display_font": "", "logo": ""},
-    "video": {"seconds": 30, "music": True, "seed": 2026},
+    "video": {"seconds": 30, "music": True, "seed": 2026,
+              # the highlights; cards that were skipped drop out and the rest share the time
+              "cards": ["intro", "total", "projects", "genres", "busiest_month", "clock", "claude", "instruments",
+                        "persona", "summary"]},
 }
 
 PRESETS: dict[str, dict] = {
@@ -100,6 +107,7 @@ ENUMS = {
     ("privacy", "repo_names"): {"real", "alias"},
     ("privacy", "teammates"): {"full", "first", "initials", "hidden"},
     ("privacy", "commit_subjects"): {"redacted", "drop"},
+    ("review", "paper"): {"Letter", "A4"},
 }
 
 USER_CONFIG = Path.home() / ".claude" / "wrapped" / "config.toml"
@@ -169,9 +177,13 @@ def validate(cfg: dict) -> None:
     for k in ("primary", "accent", "ink", "paper"):
         if cfg["brand"][k] and not re.fullmatch(r"#[0-9A-Fa-f]{6}", cfg["brand"][k]):
             raise ConfigError(f"brand.{k} must be a #RRGGBB colour (or empty to use the theme)")
-    unknown = set(cfg["outputs"]["cards"]) - set(DEFAULTS["outputs"]["cards"])
-    if unknown:
-        raise ConfigError(f"unknown cards: {sorted(unknown)}")
+    for where in ("outputs", "video"):
+        unknown = set(cfg[where]["cards"]) - set(DEFAULTS["outputs"]["cards"])
+        if unknown:
+            raise ConfigError(f"unknown cards in {where}.cards: {sorted(unknown)}")
+    seconds = cfg["video"]["seconds"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 1 <= seconds <= 600:
+        raise ConfigError(f"video.seconds must be a number from 1 to 600, got {seconds!r}")
 
 
 # ---------- helpers used by the collectors ----------

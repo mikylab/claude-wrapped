@@ -27,7 +27,13 @@ FIELD_OF = {  # which flat colour field each card sits on
     "intro": "primary", "total": "accent", "projects": "ink", "genres": "paper", "busiest_month": "paper",
     "glow_up": "primary", "quality": "accent", "claude": "ink", "collaborator": "paper", "biggest_hit": "accent",
     "tracklist": "primary", "persona": "ink", "summary": "paper",
+    "clock": "primary", "streak": "ink", "instruments": "paper", "models": "primary", "tokens": "accent",
+    "setup": "ink", "unreleased": "ink",
 }
+BANDED = {"genres", "models"}   # cards whose body is full-bleed bands
+# the persona's time word comes from the same day-part fact as the clock card, so the two always agree
+PERSONA_WHEN = {"early": "Early-bird", "day": "Nine-to-five", "evening": "Evening-shift", "night": "Night-owl"}
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 PERSONA_NOUN = {
     "SQL & Data": "Query Composer", "Python": "Pipeline Builder", "Tests": "Safety Netter", "Docs": "Explainer",
     "Web & UI": "Interface Maker", "CI & Config": "Systems Tuner", "Notebooks": "Explorer", "R": "Modeler",
@@ -184,20 +190,156 @@ def card_projects(K: Claims):
 <p class="fine push">Ranked by commits you authored.</p>''', None
 
 
+def band_stack(K: Claims, pal: dict, rows: list[tuple[str, str, str, float]]) -> str:
+    """Full-bleed bands sized by share. Each row is (name path, name format, share path, weight)."""
+    order = ["primary", "accent", "ink", "primary", "accent"]
+    bands = ""
+    for i, (name_path, name_fmt, share_path, weight) in enumerate(rows):
+        f = pal["fields"][order[i % len(order)]]
+        bands += f'''<div class="band" style="--grow:{max(1, round(weight * 1000))};--bg:{f["bg"]};--fg:{f["fg"]}">
+<span class="band-name">{e(K.show(name_path, name_fmt))}</span>
+<span class="band-share">{K.show(share_path, "pct")}</span></div>'''
+    return f'<div class="band-stack">{bands}</div>'
+
+
 def card_genres(K: Claims, pal: dict):
     areas = K.get("git.totals.areas", default=[])[:5]
     if not areas:
         return None, "no file areas recorded"
-    order = ["primary", "accent", "ink", "primary", "accent"]
-    bands = ""
-    for i, a in enumerate(areas):
-        f = pal["fields"][order[i]]
-        bands += f'''<div class="band" style="--grow:{a["commits"]};--bg:{f["bg"]};--fg:{f["fg"]}">
-<span class="band-name">{e(K.show(f"git.totals.areas.{i}.area", "text"))}</span>
-<span class="band-share">{K.show(f"git.totals.areas.{i}.share", "pct")}</span></div>'''
+    stack = band_stack(K, pal, [(f"git.totals.areas.{i}.area", "text", f"git.totals.areas.{i}.share", a["share"])
+                                for i, a in enumerate(areas)])
     return f'''<div class="bands-head"><p class="say">Your top genres</p>
 <p class="fine" style="margin-top:2cqw">Share of your commits, by the kind of file each one mostly touched.</p></div>
-<div class="band-stack">{bands}</div>''', None
+{stack}''', None
+
+
+def card_models(K: Claims, pal: dict):
+    models = K.get("claude.models", default=[])[:4]
+    if not models:
+        return None, "Claude usage is off or no model was recorded"
+    stack = band_stack(K, pal, [(f"claude.models.{i}.model", "model", f"claude.models.{i}.share", m["share"])
+                                for i, m in enumerate(models)])
+    return f'''<div class="bands-head"><p class="say">Your year by model</p>
+<p class="fine" style="margin-top:2cqw">Share of Claude's replies to you, by the model that wrote them.</p></div>
+{stack}''', None
+
+
+def card_clock(K: Claims):
+    if not K.has("git.totals.clock.parts"):
+        return None, "no commits by you in the window"
+    base = "git.totals.clock"
+    top = f'{base}.parts.{K.get(base + ".top")}'
+    label = K.show(top + ".label", "text")
+    by_wd = K.get("git.totals.by_weekday", default={}) or {}
+    peak = K.get(base + ".top_weekday.day")
+    most = max(by_wd.values(), default=0) or 1
+    bars = "".join(f'<div class="{"peak" if d == peak else ""}"><i style="--v:{by_wd.get(d, 0) / most:.3f}"></i>'
+                   f'<span>{d[0]}</span></div>' for d in WEEKDAYS)
+    hours = ", ".join(f'{p["key"]} is {K.show(f"{base}.parts.{i}.start", "hour12")} to '
+                      f'{K.show(f"{base}.parts.{i}.end", "hour12")}'
+                      for i, p in enumerate(K.get(base + ".parts")))
+    return f'''<p class="say">Your clock says</p>
+<h2 class="display pop" style="--size:{size_for("x" * max(len(w) for w in label.split()), 27, 150)};margin-top:4cqw">{"<br>".join(e(w) for w in label.split())}</h2>
+<div class="months week" aria-hidden="true">{bars}</div>
+<p class="say" style="margin-top:5cqw;font-size:5.4cqw"><span class="pop">{K.show(base + ".weekend_share", "pct")}</span> of your commits landed on a weekend.
+Your busiest weekday was {e(K.show(base + ".top_weekday.day", "text"))}.</p>
+<p class="fine" style="margin-top:4cqw">{K.show(top + ".share", "pct")} of your commits fall in the {e(K.get(top + ".key"))} hours:
+more per hour than any other part of the day. Here {e(hours)}.</p>''', None
+
+
+def card_streak(K: Claims):
+    if not K.has("git.totals.longest_streak.days"):
+        return None, "no commits by you in the window"
+    days = K.get("git.totals.longest_streak.days")
+    n = K.show("git.totals.longest_streak.days")
+    when = (f'{K.show("git.totals.longest_streak.start", "date_short")} to '
+            f'{K.show("git.totals.longest_streak.end", "date_short")}.' if days > 1
+            else f'On {K.show("git.totals.longest_streak.start", "date_short")}.')
+    sitting = note = ""
+    if K.has("claude.longest_sitting.active_minutes"):
+        length = K.show("claude.longest_sitting.active_minutes", "duration")
+        sitting = (f'<p class="say" style="margin-top:12cqw;font-size:5.4cqw">Longest Claude Code sitting</p>'
+                   f'<h2 class="display pop" style="--size:{size_for(length, 22, 110)};margin-top:3cqw">{length}</h2>')
+        note = (f' A sitting is the active time in one session; pauses over '
+                f'{K.show("claude.longest_sitting.gap_minutes")} min are not counted.')
+    return f'''<p class="say">Your longest run</p>
+<p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
+<p class="say">{plural(days, "day")} in a row with a commit.</p>
+{sitting}
+<p class="fine push">{when}{note}</p>''', None
+
+
+def card_instruments(K: Claims):
+    tools = K.get("claude.top_tools", default=[])[:5]
+    if not tools:
+        return None, "Claude usage is off or no tool was used"
+    top = tools[0]["uses"] or 1
+    rows = "".join(f'''<li><span class="rank-no" data-ordinal>{rank}</span>
+<span class="rank-name fit" style="{fit(t["tool"], 15 if rank == 1 else 10.5, 128)}">{e(K.show(f"claude.top_tools.{i}.tool", "text"))}</span>
+<span class="rank-count">{K.show(f"claude.top_tools.{i}.uses")}</span>
+<span class="rank-bar" style="--share:{t["uses"] / top:.3f}"></span></li>'''
+                   for rank, (i, t) in enumerate(enumerate(tools), 1))
+    grouped = " MCP tools are added up per server." if any(t.get("mcp") for t in tools) else ""
+    return f'''<p class="say">Your top instruments</p>
+<ol class="ranks">{rows}</ol>
+<p class="fine push">The tools Claude Code reached for most in your sessions, by number of calls.{grouped}
+Tool names only; what went into them was never read.</p>''', None
+
+
+def card_tokens(K: Claims):
+    if not K.has("claude.tokens_human.count"):
+        return None, "Claude usage is off or too few tokens to count"
+    novels = K.get("claude.tokens_human.unit") == "novels"
+    n = K.show("claude.tokens_human.count", "decimal1" if novels else "int")
+    one = float(K.get("claude.tokens_human.count")) == 1
+    what = ("novel&rsquo;s worth of words" if one else "novels&rsquo; worth of words") if novels else \
+        ("page of words" if one else "pages of words")
+    return f'''<p class="say">Claude wrote you</p>
+<p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
+<p class="say">{what}.</p>
+<p class="fine push">{K.show("claude.tokens.output_tokens", "compact")} output tokens, at about
+{K.show("claude.tokens_human.tokens_per_novel")} tokens to a novel and {K.show("claude.tokens_human.tokens_per_page")} to a page.
+A rough guide to scale, not a word count.</p>''', None
+
+
+def card_unreleased(K: Claims):
+    base = "git.loose_ends"
+    if not K.has(base + ".repos"):
+        return None, "loose ends are switched off (privacy.loose_ends)"
+    kinds = [("unmerged_branches", "unmerged branch", "unmerged branches"),
+             ("unpushed_commits", "unpushed commit", "unpushed commits"),
+             ("uncommitted_files", "uncommitted file", "uncommitted files")]
+    if not any(K.get(f"{base}.{k}") for k, _, _ in kinds):
+        return None, "nothing unmerged, unpushed or uncommitted"
+    cells = "".join(f'<div class="stat"><b>{K.show(f"{base}.{k}")}</b>'
+                    f'<span>{plural(K.get(f"{base}.{k}"), one, many)}</span></div>' for k, one, many in kinds)
+    return f'''<p class="say">Still in the vault</p>
+<div class="stats single">{cells}</div>
+<p class="fine push">Work that has not gone out yet, as your {K.show(base + ".repos")}
+{plural(K.get(base + ".repos"), "repo")} stood when this was made. Counts only.</p>''', None
+
+
+def card_setup(K: Claims):
+    base = "claude.setup"
+    kinds = [("skills", "skill"), ("agents", "agent"), ("commands", "command")]
+    versions = K.has("claude.claude_code_versions.first")
+    if not (any(K.get(f"{base}.{k}") for k, _ in kinds) or versions):
+        return None, "Claude usage is off or no skills, agents or commands were found"
+    cells = "".join(f'<div class="stat"><b>{K.show(f"{base}.{k}")}</b>'
+                    f'<span>{plural(K.get(f"{base}.{k}", default=0), one)}</span></div>' for k, one in kinds
+                    if K.get(f"{base}.{k}") is not None)
+    journey = ""
+    if versions:
+        first = K.show("claude.claude_code_versions.first", "text")
+        same = K.get("claude.claude_code_versions.first") == K.get("claude.claude_code_versions.last")
+        to = "" if same else f' &rarr; <span class="pop">{e(K.show("claude.claude_code_versions.last", "text"))}</span>'
+        journey = (f'<p class="say" style="margin-top:9cqw;font-size:5.4cqw">Claude Code<br>'
+                   f'<span class="pop">{e(first)}</span>{to}</p>')
+    return f'''<p class="say">Your rig</p>
+<div class="stats single">{cells}</div>
+{journey}
+<p class="fine push">What you have set up for Claude Code{", and the versions you ran first and last" if versions and not same else ""}.
+Counted from folder names; nothing is listed by name.</p>''', None
 
 
 def card_busiest_month(K: Claims):
@@ -338,10 +480,11 @@ def hours_chart(K: Claims, peak: int) -> str:
 
 
 def card_persona(K: Claims):
-    if not (K.has("git.totals.areas.0.area") and K.get("git.totals.peak_hour") is not None):
+    if not (K.has("git.totals.areas.0.area") and K.has("git.totals.clock.parts")):
         return None, "not enough data for a persona"
     hour = int(K.get("git.totals.peak_hour"))
-    when = "Small-hours" if hour < 6 else "Morning" if hour < 12 else "Afternoon" if hour < 18 else "Night-shift"
+    part = f'git.totals.clock.parts.{K.get("git.totals.clock.top")}'
+    when = PERSONA_WHEN[K.get(part + ".key")]
     noun = PERSONA_NOUN.get(K.get("git.totals.areas.0.area"), "Generalist")
     quote = ""
     if K.has("principle", "answers"):
@@ -350,7 +493,7 @@ def card_persona(K: Claims):
 <h2 class="display pop" style="--size:{size_for("x" * max(len(w) for w in (when + " " + noun).split()), 25, 150)};margin-top:5cqw">{e(when)}<br>{"<br>".join(e(w) for w in noun.split())}</h2>
 {quote}
 {hours_chart(K, hour)}
-<p class="fine" style="margin-top:4cqw">Your day, hour by hour. Most of your commits land around {K.show("git.totals.peak_hour", "hour12")},
+<p class="fine" style="margin-top:4cqw">Your day, hour by hour. Your commits are thickest from {K.show(part + ".start", "hour12")} to {K.show(part + ".end", "hour12")},
 and {K.show("git.totals.areas.0.share", "pct")} of them are mostly {e(K.show("git.totals.areas.0.area", "text"))}.
 {"The quote is a principle you gave." if quote else ""}</p>''', None
 
@@ -388,12 +531,16 @@ CARDS = {
     "busiest_month": card_busiest_month, "glow_up": card_glow_up, "quality": card_quality, "claude": card_claude,
     "collaborator": card_collaborator, "biggest_hit": card_biggest_hit, "tracklist": card_tracklist,
     "persona": card_persona, "summary": card_summary,
+    "clock": card_clock, "streak": card_streak, "instruments": card_instruments, "models": card_models,
+    "tokens": card_tokens, "unreleased": card_unreleased, "setup": card_setup,
 }
 TITLES = {
     "intro": "Intro", "total": "Total commits", "projects": "Top projects", "genres": "Top genres",
     "busiest_month": "Busiest month", "glow_up": "Glow-up", "quality": "Testing", "claude": "You and Claude",
     "collaborator": "Top collaborator", "biggest_hit": "Biggest hit", "tracklist": "Tracklist",
     "persona": "Persona", "summary": "Summary",
+    "clock": "Your clock", "streak": "Longest streak", "instruments": "Top tools", "models": "Models",
+    "tokens": "Tokens", "unreleased": "Unreleased work", "setup": "Your setup",
 }
 
 
@@ -404,13 +551,13 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
     for key in cfg["outputs"]["cards"]:
         K.card = key
         before = len(K.items)
-        body, reason = CARDS[key](K, pal) if key == "genres" else CARDS[key](K)
+        body, reason = CARDS[key](K, pal) if key in BANDED else CARDS[key](K)
         if body is None:
             del K.items[before:]
             report.append({"card": key, "built": False, "reason": reason})
             continue
         f = pal["fields"][FIELD_OF[key]]
-        cls = "card bands" if key == "genres" else "card"
+        cls = "card bands" if key in BANDED else "card"
         sections.append(
             f'<section class="{cls}" data-card="{key}" aria-label="{e(TITLES[key])}" '
             f'style="--bg:{f["bg"]};--fg:{f["fg"]};--pop:{f["pop"]};--chrome-on:{f["fg"]}">'

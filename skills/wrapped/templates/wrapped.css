@@ -129,6 +129,8 @@ body {
 /* ---------- month bars ---------- */
 .months { display: flex; align-items: flex-end; gap: 1.4cqw; flex: 1; min-height: 30cqw; max-height: 78cqw; margin-top: 8cqw; }
 .months.hours { gap: .8cqw; max-height: none; }
+.months.week { gap: 2.4cqw; max-height: 52cqw; margin-top: 6cqw; }
+.months.week span { font-size: 3.4cqw; }
 .months.hours span { min-height: 3.4cqw; white-space: nowrap; }
 .tracks.also { flex: 0 1 auto; gap: 2.6cqw; margin-top: 3cqw !important; }
 .months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1.2cqw; height: 100%; }
@@ -157,6 +159,9 @@ body {
 .stat b { display: block; font-size: 17cqw; color: var(--pop); font-variant-numeric: tabular-nums; }
 .stat span { font-size: 3.8cqw; font-weight: 650; }
 .stat.wide { grid-column: 1 / -1; }
+.stats.single { grid-template-columns: 1fr; gap: 5cqw; }
+.stats.single .stat { display: grid; grid-template-columns: 30cqw 1fr; align-items: baseline; column-gap: 4cqw; }
+.stats.single .stat span { font-size: 5cqw; }
 .stat.wide b { font-size: 13cqw; text-transform: uppercase; }
 
 /* ---------- chrome: progress + buttons ---------- */

@@ -48,7 +48,7 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual([r["card"] for r in report if not r["built"]], [])
         result = verify.verify(page, facts, answers)
         self.assertEqual(result["problems"], [])
-        self.assertEqual(result["cards"], 13)
+        self.assertEqual(result["cards"], 20)
         self.assertGreater(result["claims"], 40)
 
     def test_cards_without_data_are_skipped_not_invented(self):
@@ -61,11 +61,79 @@ class WrappedCase(unittest.TestCase):
     def test_strict_preset_drops_people_and_claude(self):
         page, report, facts, answers = self.make(privacy={"preset": "strict"})
         skipped = {r["card"] for r in report if not r["built"]}
-        self.assertEqual(skipped, {"claude", "collaborator"})
+        self.assertEqual(skipped, {"claude", "collaborator", "instruments", "models", "tokens", "setup", "unreleased"})
         self.assertNotIn("Sam", page)
         self.assertNotIn("transit-pipeline", page)
         self.assertIn("Project A", page)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def card(self, page, key):
+        import re
+        m = re.search(rf'<section class="[^"]*" data-card="{key}".*?</section>', page, re.S)
+        return m.group(0) if m else None
+
+    def test_default_order(self):
+        _, report, *_ = self.make()
+        self.assertEqual([r["card"] for r in report], [
+            "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
+            "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
+            "tracklist", "persona", "summary"])
+
+    def test_new_cards_show_their_facts(self):
+        page, _, facts, _ = self.make()
+        self.assertIn("1 h", self.card(page, "streak"))
+        self.assertIn("MCP", self.card(page, "instruments"))
+        self.assertIn("haiku-5-5", self.card(page, "models"))
+        self.assertNotIn("20261001", page)
+        self.assertNotIn("claude-opus", page)
+        tokens = self.card(page, "tokens")
+        for text in ("2.1", "novels", "120,000", "330", "251K"):
+            self.assertIn(text, tokens)
+        self.assertIn("2.1.300", self.card(page, "setup"))
+
+    def test_clock_and_persona_use_the_same_fact(self):
+        page, _, facts, _ = self.make()
+        clock = facts["git"]["totals"]["clock"]
+        part = clock["parts"][clock["top"]]
+        self.assertEqual(part["key"], "evening")        # the fixture's commits, read on a UTC clock
+        self.assertIn("Evening<br>shift", self.card(page, "clock"))
+        self.assertIn("Evening-shift", self.card(page, "persona"))
+        self.assertIn("5 pm to 9 pm", self.card(page, "clock"))
+
+    def test_new_cards_are_skipped_without_their_data(self):
+        _, report, *_ = self.make(privacy={"loose_ends": False, "claude_usage": False})
+        reasons = {r["card"]: r["reason"] for r in report if not r["built"]}
+        self.assertEqual(set(reasons), {"claude", "instruments", "models", "tokens", "setup", "unreleased"})
+        self.assertTrue(all(reasons.values()))
+        # no commits at all: nothing is invented, and nothing divides by zero
+        page, report, facts, answers = self.make(identity={"names": ["Nobody Here"], "emails": []})
+        skipped = {r["card"] for r in report if not r["built"]}
+        self.assertTrue({"clock", "streak", "total", "persona"} <= skipped)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_counts_only_cards_never_name_things(self):
+        page, *_ = self.make(privacy={"preset": "open"})
+        self.assertNotIn("feature/unfinished", page)
+        self.assertNotIn("unfinished", self.card(page, "unreleased"))
+        for name in ("reviewer", "planner", "ship", "wrapped", "superpowers"):
+            self.assertNotIn(name, self.card(page, "setup").lower())
+
+    def test_alias_hides_mcp_server_names(self):
+        page, _, facts, answers = self.make(privacy={"repo_names": "alias"})
+        self.assertIn("MCP server 1", self.card(page, "instruments"))
+        self.assertNotIn("github", page)
+        self.assertNotIn("linear", page)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_new_settings_are_validated(self):
+        for bad in ({"video": {"cards": ["nope"]}}, {"review": {"paper": "B5"}}, {"video": {"seconds": 0}}):
+            with self.assertRaises(config.ConfigError):
+                self.make(**bad)
+        cfg = config.load(None, user_config=None)
+        self.assertEqual(cfg["review"]["paper"], "Letter")
+        self.assertTrue(cfg["outputs"]["card_images"])
+        self.assertEqual(cfg["video"]["cards"], ["intro", "total", "projects", "genres", "busiest_month", "clock",
+                                                 "claude", "instruments", "persona", "summary"])
 
     def test_user_can_cut_cards(self):
         page, report, *_ = self.make(outputs={"cards": ["intro", "total", "summary"]})
