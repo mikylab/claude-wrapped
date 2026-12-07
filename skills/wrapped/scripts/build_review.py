@@ -370,6 +370,9 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     bands = "".join(f'<i style="background:{c};width:{w}%"></i>'
                     for c, w in ((b["primary"], 46), (b["accent"], 70), (b["paper"], 100)))
     title = f"{name} Year in Review" if name else "Year in Review"
+    # "<" escaped so no claim text can close the script tag; built here because Python 3.11 allows no backslash
+    # inside an f-string's braces
+    claims_json = json.dumps(K.items).replace("<", "\\u003c")
     return f'''<!doctype html>
 <html lang="en">
 <head>
@@ -391,7 +394,7 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
 {md_to_html(md)}
 {numbers}
 </main>
-<script type="application/json" id="wrapped-claims">{json.dumps(K.items).replace("<", "\\u003c")}</script>
+<script type="application/json" id="wrapped-claims">{claims_json}</script>
 </body>
 </html>
 '''
