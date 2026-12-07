@@ -22,6 +22,7 @@ import collect_claude  # noqa: E402
 import collect_git  # noqa: E402
 import config as cfgmod  # noqa: E402
 import merge_facts  # noqa: E402
+import persona  # noqa: E402
 import verify  # noqa: E402
 
 
@@ -70,6 +71,8 @@ def main(argv=None) -> int:
     (out / "facts.json").write_text(json.dumps(facts, indent=2), encoding="utf-8")
     print(f"facts:    {git['totals']['commits']} commits by you in {git['repo_count']} of {len(git['repos'])} repos"
           + (f", {claude.get('sessions', 0)} Claude Code sessions" if claude else ", Claude usage off"))
+    if facts.get("persona"):
+        print(f"persona:  {persona.summary_line(facts['persona'])}")
 
     answers_file = out / "answers.json"
     answers = json.loads(answers_file.read_text(encoding="utf-8")) if answers_file.is_file() else {}

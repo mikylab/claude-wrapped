@@ -401,6 +401,18 @@ class TestFailuresAreFriendly(FixtureCase):
         self.assertNotIn("Traceback", text)
         self.assertIn("cards:    close 01-intro.png and rerun", text)
 
+    def test_run_prints_the_persona_measures(self):
+        out = self.settings_folder("persona-line", self.good_toml())
+        code, text = self.run_main(out)
+        self.assertEqual(code, 0, text)
+        line = next(ln for ln in text.splitlines() if ln.startswith("persona:"))
+        # Jordan's transit-pipeline commits fall on 7 active days, so the persona is a Hatchling
+        self.assertIn("hatchling (", line)
+        self.assertIn("100% in one repo", line)
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        self.assertEqual(facts["persona"]["animal"], "hatchling")
+        self.assertEqual(facts["schema_version"], 3)
+
     def test_missing_git_is_one_clear_line(self):
         def fail(args):
             if args and args[0] == "git":
