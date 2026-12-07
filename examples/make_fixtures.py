@@ -44,6 +44,33 @@ def _init(repo: Path):
     _git(repo, "config", "commit.gpgsign", "false")
 
 
+def _as(author: tuple[str, str], date: str) -> dict:
+    return {**os.environ, "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1], "GIT_AUTHOR_DATE": date,
+            "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1], "GIT_COMMITTER_DATE": date}
+
+
+def build_extras(root: Path, tp: Path, db: Path, J1: tuple[str, str]) -> dict:
+    """Repos that are not in the fixture's wrapped.toml; tests list them through overrides."""
+    extra = root / "repos-extra"
+    # a linked worktree of transit-pipeline and a second clone of dashboards: same commits, must count once
+    wt = extra / "transit-worktree"
+    _git(tp, "worktree", "add", "-q", "--detach", str(wt))
+    clone = extra / "dashboards-copy"
+    subprocess.run(["git", "clone", "-q", str(db), str(clone)], check=True, capture_output=True)
+    # a file under a non-ASCII folder name, which git quotes ("d\303\251/f.py") unless core.quotePath is off
+    uni = extra / "unicode-names"
+    _init(uni)
+    _commit(uni, J1, "2026-02-02T10:00:00-07:00", "Add module", {"dé/f.py": "x=1\n"})
+    # a folder whose .git points nowhere: git fails on it, and the run must carry on without it
+    broken = extra / "broken"
+    broken.mkdir(parents=True)
+    (broken / ".git").write_text(f"gitdir: {(extra / 'nowhere').as_posix()}\n", encoding="utf-8")
+    # a repo with no commits yet
+    empty = extra / "empty"
+    _init(empty)
+    return {"worktree": wt, "clone": clone, "unicode": uni, "broken": broken, "empty": empty}
+
+
 def build(root: Path) -> dict:
     root = Path(root)
     J1 = (PERSON["names"][0], PERSON["emails"][0])   # identity 1
@@ -82,6 +109,13 @@ def build(root: Path) -> dict:
     _git(tp, "checkout", "-q", "-b", "feature/unfinished")
     _commit(tp, J1, "2026-07-01T09:00:00-07:00", "WIP: incremental loads", {"src/incremental.py": "i=1\n"})
     _git(tp, "checkout", "-q", "main")
+    # a git note and a stash entry, both written as Jordan inside the window: neither is a commit of the work
+    when = "2026-08-01T09:00:00-07:00"
+    _git(tp, "notes", "add", "-m", "reviewed", "HEAD", env=_as(J1, when))
+    stash = subprocess.run(["git", "-C", str(tp), "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m",
+                            "WIP on main: stash"], check=True, capture_output=True, text=True,
+                           env=_as(J1, when)).stdout.strip()
+    _git(tp, "update-ref", "refs/stash", stash)
     # loose ends in the working tree; the data/ file and .env must not be counted or read
     (tp / "notes.txt").write_text("todo\n", encoding="utf-8")
     (tp / ".env").write_text("API_KEY=SECRET_DOTENV\n", encoding="utf-8")
@@ -113,6 +147,7 @@ def build(root: Path) -> dict:
     # --- a folder that is not a git repo ---
     (root / "repos" / "not-a-repo").mkdir()
 
+    extras = build_extras(root, tp, db, J1)
     home = build_claude_home(root / "claude-home")
 
     cfg_path = root / "wrapped.toml"
@@ -138,14 +173,11 @@ include = ["{rp(tp)}", "{rp(db)}", "{rp(pd)}", "{rp(root / "repos" / "not-a-repo
 exclude = ["{rp(pd)}"]
 exclude_paths = ["data/*", "data/**"]
 
-[teammates]
-names = ["Sam Okafor"]
-
 [privacy]
 claude_projects = {{ include = ["*"], exclude = ["*scratch*"] }}
 ''', encoding="utf-8")
     return {"root": root, "config": cfg_path, "claude_home": home, "transit": tp, "dashboards": db,
-            "dotfiles": pd}
+            "dotfiles": pd, **extras}
 
 
 def build_claude_home(home: Path) -> Path:
@@ -234,7 +266,10 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     out = Path(sys.argv[1])
-    if out.exists() and any(out.iterdir()):
-        sys.exit(f"{out} is not empty")
+    if out.exists():
+        try:
+            out.rmdir()            # succeeds only for an empty folder; build() makes it again
+        except OSError:
+            sys.exit(f"{out} is not empty")
     paths = build(out)
     print(f"fixtures written to {out}\nconfig: {paths['config']}")

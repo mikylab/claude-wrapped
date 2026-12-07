@@ -89,7 +89,13 @@ def discover_repos(claude_home: Path) -> list[Path]:
         top = _git(["rev-parse", "--show-toplevel"], cwd=real)
         if top:
             p = Path(top)
-            found.setdefault(os.path.normcase(str(p.resolve())), p)
+            # a linked worktree shares its main checkout's git folder: list the repository once, as the main checkout
+            shared = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=real)
+            key = os.path.normcase(os.path.realpath(shared or str(p)))
+            main = Path(shared).parent if shared and Path(shared).name == ".git" else None
+            if main is not None and main.is_dir():
+                p = main
+            found.setdefault(key, p)
     return sorted(found.values(), key=lambda p: p.name.lower())
 
 
@@ -110,7 +116,7 @@ def authors_seen(repos: list[Path], limit: int = 12) -> list[dict]:
     import getpass
     counts: collections.Counter = collections.Counter()
     for repo in repos:
-        for line in _git(["log", "--all", "--no-merges", "--use-mailmap", "--format=%aN%x1f%aE"], repo).splitlines():
+        for line in _git(["log", "--branches", "--remotes", "--tags", "--no-merges", "--use-mailmap", "--format=%aN%x1f%aE"], repo).splitlines():
             name, _, email = line.partition("\x1f")
             counts[(name.strip(), email.strip().lower())] += 1
     try:

@@ -88,6 +88,31 @@ class TestGitCollector(FixtureCase):
         tp = self.repo(self.git_facts(), "transit-pipeline")
         self.assertEqual(tp["mine"]["by_month"].get("2026-07"), 1)
 
+    def test_worktrees_and_second_clones_count_once(self):
+        fx = self.fx
+        inc = [fx["transit"].as_posix(), fx["worktree"].as_posix(), fx["dashboards"].as_posix(),
+               fx["clone"].as_posix()]
+        f = self.git_facts(repos={"include": inc, "exclude": []})
+        self.assertEqual(f["totals"]["commits"], 11)
+        self.assertEqual(f["claude_authored_commits"], 1)
+        self.assertEqual(f["top_collaborators"][0], {"name": "Sam Okafor", "commits": 4})
+        self.assertEqual([s["reason"] for s in f["skipped_repos"]], ["same repository as one listed earlier"])
+        self.assertEqual(self.repo(f, "dashboards-copy")["mine"]["commits"], 0)
+        # the first repo listed that has a commit gets it; the total does not change
+        f = self.git_facts(repos={"include": [fx["clone"].as_posix(), fx["dashboards"].as_posix()], "exclude": []})
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(self.repo(f, "dashboards-copy")["mine"]["commits"], 2)
+        self.assertEqual(self.repo(f, "dashboards")["mine"]["commits"], 0)
+
+    def test_stash_and_notes_are_not_commits(self):
+        tp = self.repo(self.git_facts(), "transit-pipeline")
+        self.assertNotIn("2026-08", tp["mine"]["by_month"])
+        self.assertEqual(tp["mine"]["commits"], 9)
+
+    def test_repo_with_no_commits_yet(self):
+        f = self.git_facts(repos={"include": [self.fx["empty"].as_posix()], "exclude": []})
+        self.assertEqual((f["totals"]["commits"], f["skipped_repos"], len(f["repos"])), (0, [], 1))
+
     def test_collaborators(self):
         f = self.git_facts()
         # 2 commits + 1 co-authored in transit-pipeline, + 1 under a second name ("sokafor", same email)
@@ -340,6 +365,15 @@ class TestAutoconfig(FixtureCase):
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
         self.assertEqual(facts["git"]["totals"]["commits"], 11)
         self.assertTrue((out / "wrapped.html").is_file())
+
+    def test_a_worktree_is_the_same_repo(self):
+        import autoconfig
+        home = self.tmp / "worktree-home"
+        for repo in (self.fx["transit"], self.fx["worktree"]):
+            (home / "projects" / autoconfig.encode_project_folder(repo.resolve())).mkdir(parents=True)
+        found = autoconfig.discover_repos(home)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].samefile(self.fx["transit"]))     # the main checkout, not the worktree
 
     def test_run_prints_a_link_and_opens_the_page_unless_told_not_to(self):
         import contextlib

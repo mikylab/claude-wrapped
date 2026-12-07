@@ -11,6 +11,7 @@ import collections
 import datetime as dt
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -127,8 +128,22 @@ def local_time(iso: str, tz) -> dt.datetime:
     return t.astimezone(tz) if tz else t  # "commit" = the author's own clock
 
 
+def common_dir(repo: Path) -> str:
+    """The repository's shared git folder: the same for a checkout and every linked worktree of it."""
+    out = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    return os.path.normcase(os.path.realpath(out))
+
+
+def history_refs(repo: Path) -> list[str]:
+    """Branches, remote branches and tags, plus HEAD when it is valid (a detached checkout). Never refs/stash or
+    refs/notes: those hold git's own bookkeeping commits, not work."""
+    head = git(repo, "rev-parse", "--verify", "-q", "HEAD", check=False).strip()
+    return ["--branches", "--remotes", "--tags", *(["HEAD"] if head else [])]
+
+
 def read_log(repo: Path) -> list[dict]:
-    out = git(repo, "log", "--all", "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}", "--name-only")
+    out = git(repo, "log", *history_refs(repo), "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}",
+              "--name-only")
     commits = []
     for rec in out.split(RS)[1:]:
         head, _, files = rec.partition(GS)
@@ -230,18 +245,23 @@ def collect(cfg: dict) -> dict:
 
     repos_out, skipped = [], []
     all_mine: list[dict] = []
+    seen: set[str] = set()          # across the whole run: a commit counts under the first repo listed that has it
+    seen_dirs: set[str] = set()     # a worktree or a second listing of one repository is read once
     for i, raw in enumerate(cfg["repos"]["include"]):
         path = Path(cfgmod.expand(raw))
         if str(path) in excl_repos:
             skipped.append({"repo": path.name, "reason": "excluded"}); continue
         if not (path / ".git").exists():
             skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
+        shared = common_dir(path)
+        if shared in seen_dirs:
+            skipped.append({"repo": path.name, "reason": "same repository as one listed earlier"}); continue
+        seen_dirs.add(shared)
         label = path.name if priv["repo_names"] == "real" else f"Project {chr(65 + len(repos_out))}"
 
         mine, others = [], collections.Counter()
         coauthors = collections.Counter()
         claude_authored = 0
-        seen = set()
         for c in read_log(path):
             if c["hash"] in seen:
                 continue
