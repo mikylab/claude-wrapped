@@ -192,6 +192,24 @@ class SettingsCase(unittest.TestCase):
             self.assertNotIn(name, text)
         self.assertTrue(text.replace(out.as_posix(), "").isascii())
 
+    def test_show_counts_an_excluded_repo_however_it_is_spelled(self):
+        import os
+        transit = self.fx["transit"]
+        variants = [str(transit).upper(), str(transit).replace("/", "\\").lower()] if os.name == "nt" else []
+        link = self.tmp / "link-to-transit"
+        try:
+            link.symlink_to(transit, target_is_directory=True)
+            variants.append(link.as_posix())
+        except OSError:
+            pass
+        for variant in variants:
+            with self.subTest(variant=variant):
+                text = self.rendered().replace("exclude = []", f"exclude = [{variant!r}]".replace("'", '"')
+                                               .replace("\\", "\\\\"), 1)
+                code, shown = self.run_cli(self.folder(text), "show")
+                self.assertEqual(code, 0, shown)
+                self.assertIn("repos:         1\n", shown)
+
     def test_missing_file_is_created_with_detected_defaults(self):
         home = self.tmp / "auto home"
         for repo in (self.fx["transit"], self.fx["dashboards"]):

@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import re
 import sys
 import tomllib
@@ -214,8 +213,8 @@ def do_show(target: Path, home: Path) -> int:
         print(f"problem:       {one_line(exc)} (fix it in wrapped.toml, or run /wrapped configure)")
         print("\n".join(commands(target)))
         return 1
-    skip = {os.path.normcase(cfgmod.expand(r)) for r in cfg["repos"]["exclude"]}
-    repos = [r for r in cfg["repos"]["include"] if os.path.normcase(cfgmod.expand(r)) not in skip]
+    skip = {cfgmod.path_key(r) for r in cfg["repos"]["exclude"]}
+    repos = [r for r in cfg["repos"]["include"] if cfgmod.path_key(r) not in skip]
     ident = cfg["identity"]
     p = cfg["privacy"]
     print("\n".join([

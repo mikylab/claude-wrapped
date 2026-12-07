@@ -227,3 +227,8 @@ def safe_console() -> None:
 
 def expand(path: str) -> str:
     return os.path.abspath(os.path.expanduser(path))
+
+
+def path_key(path: str | Path) -> str:
+    """A folder path for comparing: ~ expanded, symlinks resolved, and on Windows case and slashes folded."""
+    return os.path.normcase(os.path.realpath(os.path.expanduser(str(path))))

@@ -262,7 +262,7 @@ def collect(cfg: dict) -> dict:
     start, end, tz = parse_window(cfg)
     priv = cfg["privacy"]
     redact = cfgmod.redactor(cfg)
-    excl_repos = {cfgmod.expand(p) for p in cfg["repos"]["exclude"]}
+    excl_repos = {cfgmod.path_key(p) for p in cfg["repos"]["exclude"]}
     excl_paths = cfg["repos"]["exclude_paths"]
     teammate_index: dict = {}
     spellings: dict[str, collections.Counter] = {}   # one person (by email) may commit under several names
@@ -336,7 +336,7 @@ def collect(cfg: dict) -> dict:
     seen_dirs: set[str] = set()     # a worktree or a second listing of one repository is read once
     for raw in cfg["repos"]["include"]:
         path = Path(cfgmod.expand(raw))
-        if str(path) in excl_repos:
+        if cfgmod.path_key(path) in excl_repos:
             skipped.append({"repo": path.name, "reason": "excluded"}); continue
         if not (path / ".git").exists():
             skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
@@ -440,10 +440,10 @@ def dry_run(cfg: dict) -> dict:
                                           "subject", "body (for #refs and Co-authored-by only)",
                                           "changed file paths (for areas only)"],
             "never_read": cfgmod.HARD_LIMITS["never_read"]}
-    excl = {cfgmod.expand(p) for p in cfg["repos"]["exclude"]}
+    excl = {cfgmod.path_key(p) for p in cfg["repos"]["exclude"]}
     for raw in cfg["repos"]["include"]:
         p = Path(cfgmod.expand(raw))
-        entry = {"repo": p.name, "git": (p / ".git").exists(), "excluded": str(p) in excl}
+        entry = {"repo": p.name, "git": (p / ".git").exists(), "excluded": cfgmod.path_key(p) in excl}
         if cfg["privacy"]["docs_summaries"] and entry["git"]:
             entry["doc_files"] = [n for n in DOC_FILES if (p / n).is_file()
                                   and not path_excluded(n, cfg["repos"]["exclude_paths"])]

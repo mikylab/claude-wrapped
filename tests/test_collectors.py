@@ -20,6 +20,20 @@ import config  # noqa: E402
 import make_fixtures  # noqa: E402
 
 
+def other_spellings(path: Path, tmp: Path) -> list[str]:
+    """The same folder written differently: other case and slashes (Windows), and through a symlink if allowed."""
+    import os
+    out = [str(path).upper(), str(path).replace("/", "\\").lower() + "\\"] if os.name == "nt" else []
+    link = tmp / f"link-to-{path.name}"
+    try:
+        if not link.exists():
+            link.symlink_to(path, target_is_directory=True)
+        out.append(link.as_posix())
+    except OSError:
+        pass                      # no symlink rights here (Windows without developer mode)
+    return out
+
+
 class FixtureCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -76,6 +90,13 @@ class TestGitCollector(FixtureCase):
         f = self.git_facts()
         self.assertEqual({r["label"] for r in f["repos"]}, {"transit-pipeline", "dashboards"})
         self.assertEqual({s["reason"] for s in f["skipped_repos"]}, {"excluded", "not a git repo"})
+
+    def test_exclude_matches_other_spellings_of_the_path(self):
+        for variant in other_spellings(self.fx["dotfiles"], self.tmp):
+            with self.subTest(variant=variant):
+                f = self.git_facts(repos={"exclude": [variant]})
+                self.assertNotIn("dotfiles", {r["label"] for r in f["repos"]})
+                self.assertIn({"repo": "dotfiles", "reason": "excluded"}, f["skipped_repos"])
 
     def test_busiest_and_counts(self):
         t = self.git_facts()["totals"]
