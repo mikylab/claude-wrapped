@@ -30,7 +30,6 @@ exclude = []                 # folders to skip even if listed above
 exclude_paths = []           # paths inside repos never listed or summarised, e.g. ["data/**", "exports/**"]
 
 [teammates]
-names = []                   # full names, so credit goes to the right person
 # Show a teammate under a name you choose. The key is any name or email they commit under.
 # aliases = { "jdoe42" = "Jane Doe" }
 

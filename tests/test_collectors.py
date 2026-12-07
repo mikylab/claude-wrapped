@@ -291,6 +291,14 @@ class TestConfig(unittest.TestCase):
         c = config.load(ROOT / "skills" / "wrapped" / "config.example.toml", user_config=None)
         self.assertEqual(c["privacy"]["preset"], "standard")
 
+    def test_unused_teammates_names_is_not_offered(self):
+        import tomllib
+        example = tomllib.loads((ROOT / "skills" / "wrapped" / "config.example.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("names", example.get("teammates", {}))
+        self.assertNotIn("names", config.DEFAULTS["teammates"])
+        # an older settings file that still has it loads as before
+        config.load(None, overrides={"teammates": {"names": ["Sam Okafor"]}}, user_config=None)
+
     def test_never_read(self):
         for name in (".env", ".env.local", "prod.env", "id_rsa", "aws_credentials", "server.key"):
             self.assertTrue(config.is_never_read(name), name)

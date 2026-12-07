@@ -39,7 +39,7 @@ DEFAULTS: dict = {
     "identity": {"names": [], "emails": []},
     "repos": {"include": [], "exclude": [], "exclude_paths": []},
     # aliases: show a teammate under a chosen name; key = any name or email they commit under
-    "teammates": {"names": [], "aliases": {}},
+    "teammates": {"aliases": {}},
     "privacy": {
         "preset": "standard",
         "claude_usage": True,
