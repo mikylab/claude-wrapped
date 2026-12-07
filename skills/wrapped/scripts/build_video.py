@@ -1,7 +1,10 @@
 """Build the Wrapped video: a 1080x1920 MP4 of the highlight cards, set to an original score.
 
 Usage:
-  python build_video.py --out-dir ~/wrapped/2026      # -> <out>/wrapped.mp4
+  python build_video.py --out-dir ~/wrapped/2026 [--no-open]     # -> <out>/wrapped.mp4
+
+When the video is written it prints a `link:` line (a file:/// URL) and opens it, unless outputs.open = false in
+wrapped.toml or --no-open is given.
 
 The video is made from the page run.py built, so it shows only what the verified page shows: the page is
 re-checked against facts.json first, and nothing is rendered if that fails. Each frame is the page's film mode
@@ -224,6 +227,7 @@ def render(page_path: Path, p: dict, audio: Path, mp4: Path, ffmpeg: str) -> Non
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--no-open", action="store_true", help="don't open the video when it's built")
     a = ap.parse_args(argv)
     cfgmod.safe_console()
     out = Path(cfgmod.expand(a.out_dir))
@@ -295,6 +299,12 @@ def main(argv=None) -> int:
             print(f"video:    could not render: {exc}" if "could not start" not in str(exc) else f"video:    {exc}")
             return 1
     print(f"video:    {mp4.as_posix()} ({length:g} s, {'music' if cfg['video']['music'] else 'silent'})")
+    link = mp4.resolve().as_uri()
+    print(f"link:     {link}")
+    if cfg["outputs"]["open"] and not a.no_open:
+        import webbrowser
+        if not webbrowser.open(link):
+            print("open:     couldn't open a player here; use the link above")
     return 0
 
 

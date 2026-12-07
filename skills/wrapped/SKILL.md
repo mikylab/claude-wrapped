@@ -1,10 +1,12 @@
 ---
 name: wrapped
 description: Use when someone wants a recap of their year of work (a Spotify Wrapped-style story page and video, and/or a formal Year in Review PDF) built from their git commits and Claude Code usage, or types /wrapped.
-argument-hint: "[configure | check]"
+argument-hint: "[configure [name value] | check | video | help]"
 allowed-tools:
   - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/autoconfig.py" *)
   - Bash(python "${CLAUDE_SKILL_DIR}/scripts/autoconfig.py" *)
+  - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/settings.py" *)
+  - Bash(python "${CLAUDE_SKILL_DIR}/scripts/settings.py" *)
   - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/run.py" *)
   - Bash(python "${CLAUDE_SKILL_DIR}/scripts/run.py" *)
   - Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/build_review.py" *)
@@ -21,7 +23,10 @@ The person typed: `/wrapped $ARGUMENTS`
 |---|---|
 | `/wrapped` | **Make it.** Run steps 1 and 2 back to back with no question in between, then steps 3 and 4. |
 | `/wrapped configure` | **Change settings.** Run step 1 only, show the summary, and walk through what they want to change (identities, repos, window, privacy preset, theme, cards). Don't build unless they ask. |
+| `/wrapped configure <name> <value>` | **Change one setting now.** Run `python3 "${CLAUDE_SKILL_DIR}/scripts/settings.py" set <name> <value>` and show its output. No questions, no build. Names: `preset`, `theme`, `open`, `card-images`, `paper`, `video-seconds`, `music`. A bare `strict`, `standard` or `open` (e.g. `/wrapped configure strict`) means `preset <that>`: run `settings.py set strict`. |
 | `/wrapped check` | **Show what would be read.** Run `collect_git.py --dry-run` and `collect_claude.py --dry-run` with `--config <out>/wrapped.toml` and summarise. Read nothing else, build nothing. |
+| `/wrapped video` | **Make the video.** If `<out>/facts.json` or `<out>/wrapped.html` is missing, run step 2 first. Then run step 6, give the `.mp4` as a clickable Markdown link from its `link:` line, and say it's experimental. If it prints install steps for Playwright or ffmpeg, pass them on. |
+| `/wrapped help` | **Show settings and commands.** Run `python3 "${CLAUDE_SKILL_DIR}/scripts/settings.py" show` and show its output as it is. No questions. |
 
 Anything else after `/wrapped` is a plain-language request: do what it asks within these rules.
 
@@ -75,7 +80,9 @@ preset) and go straight to step 2. Don't ask for confirmation; they can run `/wr
 - what is never read: `.env`/credentials, transcript text, `history.jsonl`
 
 Edit `wrapped.toml` for them (repos, identities, window, `privacy.preset`, `brand.theme`, `outputs.cards`) and show
-the changed lines. Only ask follow-ups about what they raised. End by telling them to type `/wrapped` to build.
+the changed lines. Only ask follow-ups about what they raised. End by telling them to type `/wrapped` to build,
+and that next time single settings can be changed in one go, e.g. `/wrapped configure strict` or
+`/wrapped configure theme neon` (`/wrapped help` lists them all).
 
 In either mode:
 
@@ -178,7 +185,9 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/build_video.py" --out-dir <out>
 ```
 
 Writes `<out>/wrapped.mp4`: 1080x1920, `video.seconds` long (default 30), with an original synthesized score
-(`video.music = false` for silent), from the cards in `video.cards`. It needs Playwright and ffmpeg, which nothing
+(`video.music = false` for silent), from the cards in `video.cards`. It prints a `link:` line (a `file:///` URL):
+give it as a clickable Markdown link, e.g. `[Watch your Wrapped](file:///…/wrapped.mp4)`. It also opens the video
+unless `outputs.open = false` (`--no-open` skips that once). It needs Playwright and ffmpeg, which nothing
 else does. If either is missing the script prints the install steps: pass those on, and don't treat it as a
 failure of the rest. They are `pip install playwright` (plus `python -m playwright install chromium` only when
 there is no Chrome or Edge), and ffmpeg via `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS)

@@ -21,7 +21,10 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 |---|---|
 | `/wrapped` | Detects everything and builds your Wrapped, no questions |
 | `/wrapped configure` | Change identities, repos, dates, privacy preset, theme or cards |
+| `/wrapped configure <name> <value>` | Changes one setting at once, e.g. `/wrapped configure strict` or `theme neon` |
 | `/wrapped check` | Shows exactly what would be read, without reading it |
+| `/wrapped video` | Makes the video (experimental; needs Playwright and ffmpeg) |
+| `/wrapped help` | Lists your settings and every command |
 
 ![A sample card: the clock card, built from invented data](examples/sample_card.png)
 
@@ -128,7 +131,8 @@ python $S/run.py            --out-dir ~/wrapped/2026       # page + card images;
 python $S/export_cards.py   --out-dir ~/wrapped/2026       # card images again; --cards clock,streak for just some
 python $S/build_review.py   --out-dir ~/wrapped/2026 --init  # writes review.md headings; you add the words
 python $S/build_review.py   --out-dir ~/wrapped/2026       # review.md -> review.html + review.pdf
-python $S/build_video.py    --out-dir ~/wrapped/2026       # wrapped.mp4 (experimental)
+python $S/build_video.py    --out-dir ~/wrapped/2026       # wrapped.mp4 (experimental); --no-open
+python $S/settings.py       --out-dir ~/wrapped/2026 show  # settings and commands; set preset strict changes one
 ```
 
 Paper size for the PDF is `review.paper` (`Letter` or `A4`). The video uses `video.seconds`, `video.music`,

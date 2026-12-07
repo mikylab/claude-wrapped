@@ -35,14 +35,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     cfgmod.safe_console()
     home = Path(cfgmod.expand(a.claude_home))
-    out = Path(cfgmod.expand(a.out_dir or f"~/wrapped/{autoconfig.default_window()[0][:4]}"))
-    target = out / "wrapped.toml"
-    if not target.exists():
-        out.mkdir(parents=True, exist_ok=True)
-        target.write_text(autoconfig.render_toml(autoconfig.detect(home)), encoding="utf-8")
-        print(f"settings: wrote {target.as_posix()} with detected defaults")
-    else:
-        print(f"settings: using {target.as_posix()}")
+    out = Path(cfgmod.expand(a.out_dir)) if a.out_dir else autoconfig.default_out_dir()
+    target, wrote = autoconfig.ensure_settings(out, home)
+    print(f"settings: wrote {target.as_posix()} with detected defaults" if wrote
+          else f"settings: using {target.as_posix()}")
     cfg = cfgmod.load(target, overrides={"privacy": {"claude_usage": False}} if a.no_claude else None)
 
     git = collect_git.collect(cfg)

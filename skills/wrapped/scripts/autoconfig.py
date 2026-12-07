@@ -175,6 +175,21 @@ theme = "ember"              # ember | forest | terminal | neon
 '''
 
 
+def default_out_dir() -> Path:
+    """~/wrapped/<year of the default window>, where every script looks when no --out-dir is given."""
+    return Path(cfgmod.expand(f"~/wrapped/{default_window()[0][:4]}"))
+
+
+def ensure_settings(out: Path, claude_home: Path) -> tuple[Path, bool]:
+    """<out>/wrapped.toml, written with detected defaults if it isn't there. Returns (path, whether it was written)."""
+    target = out / "wrapped.toml"
+    if target.exists():
+        return target, False
+    out.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_toml(detect(claude_home)), encoding="utf-8")
+    return target, True
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", default="")

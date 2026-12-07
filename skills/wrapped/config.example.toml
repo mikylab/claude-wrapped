@@ -56,7 +56,7 @@ review  = true               # offer the Year in Review (review.md -> review.htm
 wrapped = true
 video   = true               # offer the video (experimental); false = not offered
 card_images = true           # one 1080x1920 PNG per card in <output>/cards/, when a browser is installed
-open = true                  # open wrapped.html in your default browser after a build (run.py --no-open skips it once)
+open = true                  # open wrapped.html (and wrapped.mp4) after a build; --no-open skips it once
 browser = ""                 # path to Chrome, Edge or Chromium for the PDF and card images; empty = find one
                              # (the WRAPPED_BROWSER environment variable does the same)
 # Cards on the page, in order. A card with no data is skipped, never filled in.

@@ -308,7 +308,7 @@ class TestBuildVideo(OutputCase):
         import build_video
         self.bv = build_video
 
-    def run_main(self, out, **patches):
+    def run_main(self, out, *args, **patches):
         import contextlib
         import io
         from unittest import mock
@@ -318,7 +318,7 @@ class TestBuildVideo(OutputCase):
                 stack.enter_context(mock.patch.object(self.bv, name, value))
             stack.enter_context(contextlib.redirect_stdout(buf))
             stack.enter_context(contextlib.redirect_stderr(buf))
-            code = self.bv.main(["--out-dir", str(out)])
+            code = self.bv.main(["--out-dir", str(out), *args])
         return code, buf.getvalue()
 
     def copy_out(self, name, toml_extra=""):
@@ -367,6 +367,28 @@ class TestBuildVideo(OutputCase):
             self.assertNotIn("Traceback", text)
             self.assertEqual(len(text.strip().splitlines()), 1, text)
 
+    def test_prints_a_link_and_opens_the_video_unless_told_not_to(self):
+        from unittest import mock
+
+        def fake_render(page_path, p, audio, mp4, ffmpeg):     # stands in for Playwright and ffmpeg
+            mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+
+        for name, args, toml_extra, opens in (("video open", (), "", True),
+                                              ("video no-open", ("--no-open",), "", False),
+                                              ("video open off", (), "\n[outputs]\nopen = false\n", False)):
+            with self.subTest(name=name):
+                out = self.copy_out(name, toml_extra + '\n[video]\nseconds = 2\ncards = ["intro", "total"]\n')
+                link = (out / "wrapped.mp4").resolve().as_uri()
+                with mock.patch("webbrowser.open", return_value=True) as opened:
+                    code, text = self.run_main(out, *args, render=fake_render, have_playwright=lambda: True,
+                                               find_ffmpeg=lambda: "ffmpeg")
+                self.assertEqual(code, 0, text)
+                self.assertIn(f"link:     {link}", text)
+                if opens:
+                    opened.assert_called_once_with(link)
+                else:
+                    opened.assert_not_called()
+
     def test_switched_off_builds_nothing(self):
         out = self.copy_out("video-off", "\n[outputs]\nvideo = false\n")
         code, text = self.run_main(out)
@@ -376,8 +398,10 @@ class TestBuildVideo(OutputCase):
     def test_renders_a_short_video(self):
         if not self.bv.have_playwright() or not self.bv.find_ffmpeg():
             self.skipTest("Playwright or ffmpeg is not installed")
+        from unittest import mock
         out = self.copy_out("video render é", '\n[video]\nseconds = 2\ncards = ["intro", "total"]\n')
-        code, text = self.run_main(out)
+        with mock.patch("webbrowser.open", return_value=True) as opened:
+            code, text = self.run_main(out, "--no-open")
         # skip only when the browser cannot launch or navigate here; a frame mismatch, an ffmpeg failure or any
         # other render error is a real failure
         if code != 0 and ("could not start" in text or "the browser failed" in text):
@@ -385,6 +409,8 @@ class TestBuildVideo(OutputCase):
         self.assertEqual(code, 0, text)
         mp4 = out / "wrapped.mp4"
         self.assertTrue(mp4.is_file())
+        self.assertIn(f"link:     {mp4.resolve().as_uri()}", text)
+        opened.assert_not_called()
         self.assertEqual(mp4.read_bytes()[4:8], b"ftyp")
         ffmpeg = Path(self.bv.find_ffmpeg())
         probe = ffmpeg.with_name("ffprobe" + ffmpeg.suffix)
