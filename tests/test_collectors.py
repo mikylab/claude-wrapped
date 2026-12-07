@@ -98,6 +98,13 @@ class TestGitCollector(FixtureCase):
                 self.assertNotIn("dotfiles", {r["label"] for r in f["repos"]})
                 self.assertIn({"repo": "dotfiles", "reason": "excluded"}, f["skipped_repos"])
 
+    def test_non_ascii_paths_are_read_unquoted(self):
+        repos = {"include": [self.fx["unicode"].as_posix()], "exclude": []}
+        f = self.git_facts(repos=repos)
+        self.assertEqual([(a["area"], a["commits"]) for a in f["totals"]["areas"]], [("Python", 1)])
+        f = self.git_facts(repos={**repos, "exclude_paths": ["dé/*"]})
+        self.assertEqual([a["area"] for a in f["totals"]["areas"]], ["Other"])
+
     def test_busiest_and_counts(self):
         t = self.git_facts()["totals"]
         self.assertEqual(t["busiest_month"], {"month": "2026-03", "commits": 5})
@@ -482,6 +489,15 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual(inv["hook_count"], 2)
         self.assertIn("env", inv["settings_keys"])
         self.assertTrue(inv["has_global_claude_md"])
+
+    def test_settings_and_plugins_with_a_byte_order_mark(self):
+        home = self.tmp / "bom-home"
+        (home / "plugins").mkdir(parents=True)
+        (home / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": []}]}}), encoding="utf-8-sig")
+        (home / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {"p@m": [{}]}}),
+                                                                 encoding="utf-8-sig")
+        inv = collect_claude.config_inventory(home)
+        self.assertEqual((inv["hook_count"], inv["plugins"]), (1, ["p"]))
 
     def test_alias_projects(self):
         f = self.facts(privacy={"repo_names": "alias"})

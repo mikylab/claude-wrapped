@@ -94,7 +94,9 @@ def skip_reason(stderr: str) -> str:
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
     try:
-        r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+        # core.quotePath=false: file names with non-ASCII letters come out as they are, not as "d\303\251/f.py"
+        r = subprocess.run(["git", "-c", "core.quotePath=false", "-C", str(repo), *args], capture_output=True,
+                           text=True,
                            encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
     except FileNotFoundError:
         raise GitNotFound("git was not found. Install Git (https://git-scm.com) so that `git --version` works in "
