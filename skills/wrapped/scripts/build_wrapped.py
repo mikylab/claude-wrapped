@@ -547,7 +547,9 @@ def day_strip(K: Claims) -> str:
     bars = []
     for h in range(24):
         flag = f'<em>{e(label)} peak</em>' if h == peak else ""
-        cls = "peak" if h == peak else ("" if h in inside else "out")
+        # near the strip's ends the label is anchored to the edge, not centred, or the card clips "12 am" to "2 am"
+        edge = " first" if h <= 1 else (" last" if h >= 22 else "")
+        cls = f"peak{edge}" if h == peak else ("" if h in inside else "out")
         bars.append(f'<div class="{cls}">{flag}'
                     f'<i style="--v:{by_hour.get(str(h), 0) / top:.3f}"></i>'
                     f'<span data-ordinal>{ticks.get(h, "")}</span></div>')

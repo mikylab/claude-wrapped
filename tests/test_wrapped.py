@@ -187,6 +187,18 @@ class WrappedCase(unittest.TestCase):
                 self.assertNotIn(label, self.card(page, key))
                 self.assertNotIn(label, self.card(real, key))
 
+    def test_peak_label_is_anchored_inside_the_strip_at_its_ends(self):
+        # a label centred on the first or last bar is clipped by the card: "12 am peak" rendered as "2 am peak"
+        import re
+        _, _, facts, answers = self.make()
+        for hour, edge in ((0, "first"), (1, "first"), (12, None), (22, "last"), (23, "last")):
+            with self.subTest(hour=hour):
+                f = copy.deepcopy(facts)
+                f["persona"]["peak_hour"] = hour
+                page, _, _ = self.build_quiet(self.cfg(), f, answers)
+                cls = re.search(r'<div class="(peak[^"]*)"><em>', self.card(page, "persona")).group(1)
+                self.assertEqual(cls, f"peak {edge}" if edge else "peak")
+
     def test_hours_strip_labels_the_persona_peak_hour(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)

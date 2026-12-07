@@ -238,6 +238,13 @@ class TestCardImages(OutputCase):
         self.assertIn('params.has("square")', script)
         self.assertIn(".film.square", self.page)
 
+    def test_square_text_column_leaves_room_for_wider_fonts(self):
+        # the longest teammate line nearly filled the square with Segoe UI; a wider fallback font would clip it
+        import re
+        rule = re.search(r"\.film\.square \.card-body > \.why \{ font-size: ([\d.]+)cqw", self.page)
+        self.assertLessEqual(float(rule.group(1)), 3.2)
+        self.assertIn("grid-template-rows: auto 1fr", self.page.split(".film.square .card-body {")[1][:200])
+
     def test_card_keys_come_from_the_page(self):
         import export_cards
         keys = export_cards.card_keys(self.page)
