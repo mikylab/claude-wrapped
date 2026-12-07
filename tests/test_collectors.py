@@ -69,6 +69,23 @@ class TestGitCollector(FixtureCase):
         only_first = self.git_facts(identity={"names": ["Jordan Lee"], "emails": ["jordan@example.com"]})
         self.assertEqual(only_first["totals"]["commits"], 11 - 4)  # 3 model steps + dark mode used identity 2
 
+    def test_median_files_per_commit(self):
+        # Jordan's 11 commits change 1,1,1,1,1,2,1,3,1 (transit-pipeline) and 1,2 (dashboards) files: median 1
+        self.assertEqual(self.git_facts()["totals"]["median_files_per_commit"], 1.0)
+        june = self.git_facts(window={"start": "2026-06-01", "end": "2026-06-30"})
+        self.assertEqual(june["totals"]["median_files_per_commit"], 2.0)   # retry (2), schema (1), docs (3)
+
+    def test_docs_touching_counts(self):
+        t = self.git_facts()["totals"]
+        self.assertEqual(t["commits_touching_docs"], 2)     # docs/loader.md; CHANGELOG/README/ADR
+        self.assertEqual(t["docs_commit_share"], round(2 / 11, 4))
+
+    def test_all_files_excluded_counts_as_zero_files(self):
+        repos = {"include": [self.fx["unicode"].as_posix()], "exclude": [], "exclude_paths": ["dé/*"]}
+        f = self.git_facts(repos=repos)
+        self.assertEqual(f["totals"]["commits"], 1)          # its one file is excluded; the commit still counts
+        self.assertEqual(f["totals"]["median_files_per_commit"], 0.0)
+
     def test_identity_match_by_email_only(self):
         f = self.git_facts(identity={"names": [], "emails": ["JLEE@users.noreply.example.com"]})
         self.assertEqual(f["totals"]["commits"], 4)

@@ -13,6 +13,7 @@ import fnmatch
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -326,6 +327,8 @@ def collect(cfg: dict) -> dict:
                     "t": t, "subject": c["subject"],
                     "area": areas.most_common(1)[0][0] if areas else "Other",
                     "touches_tests": areas.get("Tests", 0) > 0,
+                    "touches_docs": areas.get("Docs", 0) > 0,
+                    "n_files": len(files),
                     "claude": bool(CLAUDE_TRAILER_RE.search(c["body"])),
                     "refs": sorted({int(n) for n in PR_RE.findall(text)}),
                 })
@@ -451,6 +454,9 @@ def summarize(mine: list[dict]) -> dict:
         "areas": [{"area": a, "commits": k, "share": round(k / n, 4)} for a, k in areas.most_common()],
         "commits_touching_tests": sum(m["touches_tests"] for m in mine),
         "test_commit_share": round(sum(m["touches_tests"] for m in mine) / n, 4),
+        "commits_touching_docs": sum(m["touches_docs"] for m in mine),
+        "docs_commit_share": round(sum(m["touches_docs"] for m in mine) / n, 4),
+        "median_files_per_commit": round(float(statistics.median(m["n_files"] for m in mine)), 1),
         "claude_assisted_commits": sum(m["claude"] for m in mine),
         "refs": sorted({r for m in mine for r in m["refs"]}),
     }
