@@ -153,6 +153,36 @@ class TestTeammate(unittest.TestCase):
         t = persona.choose(facts(tests=0.9, docs=0.05, area="Docs"))["teammate"]
         self.assertEqual((t["area"], t["reason"]), ("Python", "complement"))
 
+    @staticmethod
+    def with_areas(f, **shares):
+        n = f["totals"]["commits"]
+        f["totals"]["areas"] = [{"area": a.replace("_", " & "), "commits": round(s * n), "share": s}
+                                for a, s in sorted(shares.items(), key=lambda kv: -kv[1])]
+        return f
+
+    def test_top_area_is_code_first(self):
+        # docs edits ride along with code changes; your gear and title come from the code you write
+        f = self.with_areas(facts(), Docs=0.45, Python=0.35, Tests=0.2)
+        p = persona.choose(f)
+        self.assertEqual((p["area"], p["area_share"], p["noun"]), ("Python", 0.35, "Pipeline Builder"))
+
+    def test_docs_or_tests_win_only_over_half(self):
+        p = persona.choose(self.with_areas(facts(), Docs=0.6, Python=0.4))
+        self.assertEqual((p["area"], p["area_share"]), ("Docs", 0.6))
+        p = persona.choose(self.with_areas(facts(), Docs=0.5, Python=0.3, Tests=0.2))
+        self.assertEqual(p["area"], "Python")
+        p = persona.choose(self.with_areas(facts(), Docs=0.3, Tests=0.2))   # no code area at all
+        self.assertEqual(p["area"], "Docs")
+
+    def test_complement_skips_an_area_you_already_work_in(self):
+        # a Docs person who also writes plenty of Python should not be matched with a Python teammate
+        f = self.with_areas(facts(tests=0.30, docs=0.9), Docs=0.6, Python=0.3, SQL_Data=0.1)
+        t = persona.choose(f)["teammate"]
+        self.assertEqual((t["area"], t["reason"]), ("CI & Config", "complement"))
+        # the plain complement still stands when you barely touch it
+        f = self.with_areas(facts(tests=0.30, docs=0.9), Docs=0.9, Python=0.1)
+        self.assertEqual(persona.choose(f)["teammate"]["area"], "Python")
+
     def test_missing_docs_share_skips_the_docs_rule(self):
         f = facts(tests=0.30, area="Web & UI")
         del f["totals"]["docs_commit_share"]

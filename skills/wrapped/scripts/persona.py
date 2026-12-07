@@ -60,6 +60,23 @@ COMPLEMENT = {
 }
 
 
+# Docs and Tests ride along with code changes, so they pick your gear only when over half your commits are mostly
+# them; otherwise your top code area does
+NON_CODE = ("Docs", "Tests")
+NON_CODE_WINS = 0.5
+# a complement you already work in fills no gap: at ALREADY or more of your commits, take the code area you touch
+# least from FALLBACK instead (ties in list order)
+ALREADY = 0.15
+FALLBACK = ("Python", "CI & Config", "SQL & Data", "Web & UI", "R", "Notebooks", "Dashboards")
+
+
+def _top_area(areas: list[dict]) -> dict:
+    top = areas[0]
+    if top["area"] not in NON_CODE or top["share"] > NON_CODE_WINS:
+        return top
+    return next((a for a in areas if a["area"] not in NON_CODE), top)
+
+
 def _hours(part: dict) -> list[int]:
     start, end = part["start"], part["end"]
     return [h % 24 for h in range(start, end if end > start else end + 24)]
@@ -71,13 +88,19 @@ def _area_fields(area: str) -> dict:
 
 
 def _teammate_area(area: str, t: dict) -> tuple[str, str, float | None]:
-    """(area, reason, the share quoted as the reason or None): tests first, then docs, then a fixed complement."""
+    """(area, reason, the share quoted as the reason or None): tests first, then docs, then a complement you
+    don't already work in."""
     tests, docs = t.get("test_commit_share"), t.get("docs_commit_share")
     if area != "Tests" and tests is not None and tests < TESTS_GAP:
         return "Tests", "tests", tests
     if area != "Docs" and docs is not None and docs < DOCS_GAP:
         return "Docs", "docs", docs
-    return COMPLEMENT.get(area, "Python"), "complement", None
+    share = {a["area"]: a["share"] for a in t.get("areas") or []}
+    mate = COMPLEMENT.get(area, "Python")
+    if share.get(mate, 0) >= ALREADY:
+        options = [a for a in FALLBACK if a != area]
+        mate = min(options, key=lambda a: (share.get(a, 0), options.index(a)))
+    return mate, "complement", None
 
 
 def choose(git: dict) -> dict | None:
@@ -116,7 +139,8 @@ def choose(git: dict) -> dict | None:
 
     mate_part = min(range(len(parts)),
                     key=lambda i: (parts[i]["commits"] / parts[i]["hours"], -distance(i), i))
-    area = t["areas"][0]["area"]
+    top_area = _top_area(t["areas"])
+    area = top_area["area"]
     mate_area, reason, value = _teammate_area(area, t)
     return {
         "animal": animal, "word": STYLE_WORD[animal],
@@ -124,7 +148,7 @@ def choose(git: dict) -> dict | None:
                   "size": "small" if small else "big"},
         "rhythm_share": rhythm_share, "range_share": range_share, "files_per_commit": files,
         "claude_share": round((t.get("claude_assisted_commits") or 0) / commits, 4),
-        "part": part["key"], "peak_hour": peak, **_area_fields(area),
+        "part": part["key"], "peak_hour": peak, **_area_fields(area), "area_share": top_area["share"],
         "teammate": {"animal": mate, "word": STYLE_WORD[mate], "part": parts[mate_part]["key"],
                      **_area_fields(mate_area), "reason": reason, "value": value},
     }

@@ -226,3 +226,10 @@ verified number.
   **cat** ("Unbothered") replaces whatever animal you'd have been when you are impossible to sort: within 0.05
   of the rhythm and range cut-offs and within 0.5 files of the size cut-off. A Hatchling stays a Hatchling. The
   cat's teammate is the opposite of the animal underneath. The cat isn't advertised anywhere.
+- 2026-12-07 (Mikyla's review of the built cards): **code first.** Your top area (gear and title) is your top
+  code area; Docs or Tests win only when over half your commits are mostly them, because doc edits ride along
+  with code changes. The teammate's complement skips any area that's already 15% or more of your commits and
+  takes the code area you touch least instead. The persona card says **why**: each bar is labelled with the trait
+  it earned (Steady/Bursty, Focused/Roaming, Small/Big) plus a short caption, and one line under the title reads
+  e.g. "Steady pace, one main repo, small commits." (the cat's reads "On the line on all three: impossible to
+  sort."). The teammate's why line moves inside its card, which is now full size.

@@ -42,11 +42,13 @@ GEAR_PHRASE = {
     "magnifier": "with a magnifying glass", "paintbrush": "with a paintbrush", "compass": "with a compass",
     "pencil": "with a pencil", "clipboard": "with a clipboard", "multitool": "with a multitool",
 }
-# the teammate's "why" line, from its three working-style measures
-STYLE_PHRASE = {
-    "rhythm": {True: "Works in big bursts", False: "Shows up every day"},
-    "range": {True: "goes deep on one repo", False: "roams every repo"},
+# the three working-style measures in words: (bar label, phrase in the "why" line)
+TRAIT = {
+    "steady": ("Steady", "steady pace"), "bursty": ("Bursty", "big bursts"),
+    "focused": ("Focused", "one main repo"), "roaming": ("Roaming", "many repos"),
+    "small": ("Small", "small commits"), "big": ("Big", "big commits"),
 }
+CAT_LINE = "On the line on all three: impossible to sort."
 FILES_BAR_MAX = 6          # the files-per-commit bar is full at this many files
 e = html.escape
 
@@ -558,61 +560,69 @@ def day_strip(K: Claims) -> str:
             f'{K.show("persona.peak_hour", "hour12")}.</p>')
 
 
-def _bar(name: str, shown: str, v: float) -> str:
-    return (f'<div class="bar"><span>{e(name)}</span><i style="--v:{max(0.0, min(v, 1.0)):.3f}"></i>'
-            f'<b>{shown}</b></div>')
+def _bar(name: str, shown: str, v: float, caption: str) -> str:
+    return (f'<div class="bar"><span>{e(name)}</span><small>{e(caption)}</small>'
+            f'<i style="--v:{max(0.0, min(v, 1.0)):.3f}"></i><b>{shown}</b></div>')
+
+
+def _style_line(style: dict) -> str:
+    """"Steady pace, one main repo, small commits." from the three measures."""
+    words = [TRAIT[style[k]][1] for k in ("rhythm", "range", "size")]
+    return f'{words[0][0].upper()}{words[0][1:]}, {words[1]}, {words[2]}.'
 
 
 def card_persona(K: Claims):
     if (why := _no_persona(K)) is not None:
         return None, why
     p = K.get("persona")
+    s = p["style"]
     # a Safety Netter's tests bar would always be full, so theirs shows docs instead
-    touch, share = (("docs", "git.totals.docs_commit_share") if p["area"] == "Tests"
-                    else ("tests", "git.totals.test_commit_share"))
+    touch, share = (("Docs", "git.totals.docs_commit_share") if p["area"] == "Tests"
+                    else ("Tests", "git.totals.test_commit_share"))
+    files = K.show("persona.files_per_commit", "decimal1")
     bars = [
-        _bar("Busiest days", K.show("persona.rhythm_share", "pct"), p["rhythm_share"]),
-        _bar("Main repo", K.show("persona.range_share", "pct"), p["range_share"]),
-        _bar("Files per commit", K.show("persona.files_per_commit", "decimal1"),
-             p["files_per_commit"] / FILES_BAR_MAX),
-        _bar(f"Touching {touch}", K.show(share, "pct"), K.get(share)),
+        _bar(TRAIT[s["rhythm"]][0], K.show("persona.rhythm_share", "pct"), p["rhythm_share"],
+             "on busiest days"),
+        _bar(TRAIT[s["range"]][0], K.show("persona.range_share", "pct"), p["range_share"], "in main repo"),
+        _bar(TRAIT[s["size"]][0], files, p["files_per_commit"] / FILES_BAR_MAX,
+             f'{plural(p["files_per_commit"], "file")} per commit'),
+        _bar(touch, K.show(share, "pct"), K.get(share), "commits touching"),
     ]
     if not K.get("claude.disabled") and K.get("persona.claude_share") is not None:
-        bars.append(_bar("With Claude", K.show("persona.claude_share", "pct"), p["claude_share"]))
+        bars.append(_bar("Claude", K.show("persona.claude_share", "pct"), p["claude_share"], "co-wrote"))
+    why = CAT_LINE if p["animal"] == personamod.CAT[0] else _style_line(s)
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[p["part"]])}</span><span>{K.show("window.end", "year")}</span></p>
 {_title(p["word"], p["noun"], 10.7, 149)}
+<p class="holo-why">{e(why)}</p>
 <div class="holo-art">{_figure(p)}</div>
 {day_strip(K)}
 <div class="holo-bars">{"".join(bars)}</div>'''
     return f'''<p class="say">Your code personality</p>
-{_holo(p["part"], inner)}
-<p class="fine">Busiest days: share of your commits on your busiest fifth of active days.
-Main repo: share in your top repo. Files per commit: the median.</p>''', None
+{_holo(p["part"], inner)}''', None
 
 
 def card_teammate(K: Claims):
     if (why := _no_persona(K)) is not None:
         return None, why
     t = K.get("persona.teammate")
-    style = {v[0]: k for k, v in personamod.ANIMALS.items()}.get(t["animal"])
-    loves = t["area"].lower() if t["area"] in ("Tests", "Docs") else t["area"]
-    if style:
-        bursty, focused, small = style
-        who = (f'{STYLE_PHRASE["rhythm"][bursty]}, {STYLE_PHRASE["range"][focused]}, '
-               f'ships {"small" if small else "big"} commits, and loves {e(loves)}.')
-    else:
-        who = f"Loves {e(loves)}."
+    flags = {v[0]: k for k, v in personamod.ANIMALS.items()}.get(t["animal"])
+    who = ""
+    if flags:
+        bursty, focused, small = flags
+        who = _style_line({"rhythm": "bursty" if bursty else "steady", "range": "focused" if focused else "roaming",
+                           "size": "small" if small else "big"}) + " "
     if t["reason"] in ("tests", "docs"):
-        because = f'Yours touched {t["reason"]} {K.show("persona.teammate.value", "pct")} of the time.'
+        because = (f'Brings the {t["reason"]}: yours touch {t["reason"]} '
+                   f'{K.show("persona.teammate.value", "pct")} of the time.')
     else:
-        because = (f'{K.show("git.totals.areas.0.share", "pct")} of your commits are mostly '
-                   f'{e(K.show("persona.area", "text"))}; they bring the {e(t["area"])}.')
+        because = (f'Brings {e(t["area"])} to your {e(K.show("persona.area", "text"))} '
+                   f'({K.show("persona.area_share", "pct")} of your commits).')
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[t["part"]])}</span><span>Ideal teammate</span></p>
 {_title(t["word"], t["noun"], 10.7, 149)}
+<p class="holo-why">{who}{because}</p>
 <div class="holo-art">{_figure(t)}</div>'''
     return f'''<p class="say">Your ideal teammate</p>
-{_holo(t["part"], inner, "holo mate")}
-<p class="say why">{who} {because}</p>''', None
+{_holo(t["part"], inner)}''', None
 
 
 def card_summary(K: Claims):

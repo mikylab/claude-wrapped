@@ -111,8 +111,11 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("Pipeline Builder", card)
         self.assertIn('class="holo"', card)
         self.assertIn("<title>An ant in a hard hat</title>", card)
-        self.assertEqual(self.bars(card), ["Busiest days", "Main repo", "Files per commit", "Touching tests",
-                                           "With Claude"])
+        self.assertEqual(self.bars(card), ["Steady", "Focused", "Small", "Tests", "Claude"])
+        # the card says why it's an ant, in words, and what each bar measures
+        self.assertIn("Steady pace, one main repo, small commits.", card)
+        for caption in ("on busiest days", "in main repo", "file per commit"):
+            self.assertIn(caption, card)
         for shown in ("33%", "83%", "1", "17%", "8%"):
             self.assertIn(f"<b>{shown}</b>", card)
         self.assertIn("2026", card)
@@ -122,7 +125,7 @@ class WrappedCase(unittest.TestCase):
         page, _, facts, answers = self.make(privacy={"preset": "strict"})
         card = self.card(page, "persona")
         self.assertEqual(len(self.bars(card)), 4)
-        self.assertNotIn("With Claude", card)
+        self.assertNotIn("<span>Claude</span>", card)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_persona_bar_is_docs_for_a_safety_netter(self):
@@ -130,7 +133,7 @@ class WrappedCase(unittest.TestCase):
         facts = copy.deepcopy(facts)
         facts["persona"]["area"] = "Tests"
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
-        self.assertIn("Touching docs", self.card(page, "persona"))
+        self.assertIn("<span>Docs</span>", self.card(page, "persona"))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_teammate_card_reason_uses_a_verified_number(self):
@@ -139,7 +142,8 @@ class WrappedCase(unittest.TestCase):
         card = self.card(page, "teammate")
         self.assertIn("Many-armed", card)
         self.assertIn("Safety Netter", card)
-        self.assertIn("Yours touched tests", card)
+        self.assertIn("Big bursts, many repos, big commits.", card)
+        self.assertIn("Brings the tests: yours touch tests", card)
         self.assertIn("17%", card)
         claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
         self.assertIn(("teammate", "persona.teammate.value", "17%"),
@@ -152,8 +156,15 @@ class WrappedCase(unittest.TestCase):
         facts["persona"]["teammate"].update(reason="complement", value=None)
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
         card = self.card(page, "teammate")
-        self.assertIn("Python", card)
+        self.assertIn("Brings Tests to your Python", card)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_cat_says_it_cannot_be_sorted(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"].update(animal="cat", word="Unbothered")
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        self.assertIn("On the line on all three: impossible to sort.", self.card(page, "persona"))
 
     def test_tampered_persona_share_fails_verification(self):
         page, _, facts, answers = self.make()

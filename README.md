@@ -96,14 +96,16 @@ Three measures of how you work pick one of eight animals. They differ even betwe
 | **steady** | Methodical ant | Steady beaver | Busy bee | Unstoppable elephant |
 | **bursty** | Rapid-fire woodpecker | Feast-or-famine polar bear | Scurrying squirrel | Many-armed octopus |
 
-Fewer than 10 active days makes a Fresh hatchling. And one more is hidden. What you work on most (your top area)
-picks the gear and the second word of the title, e.g. a hard hat for a Pipeline Builder (Python) or a net for a
-Safety Netter (tests). When you commit most per hour picks the card's colours: early bird, nine-to-five, evening
-shift or night owl.
+Fewer than 10 active days makes a Fresh hatchling. And one more is hidden. The card says why: each bar is labelled
+with the trait it earned, and a line under the title sums it up ("Steady pace, one main repo, small commits.").
 
-Your **ideal teammate** is the opposite on all three measures, works the part of the day you use least, and loves
+Your top code area picks the gear and the second word of the title, e.g. a hard hat for a Pipeline Builder
+(Python). Docs and Tests count only when they're over half your commits, since doc edits ride along with code.
+When you commit most per hour picks the colours: early bird, nine-to-five, evening shift or night owl.
+
+Your **ideal teammate** is the opposite on all three measures, works the part of the day you use least, and brings
 what you touch least: tests if under 25% of your commits touch tests, else docs if under 10% touch docs, else a
-complement of your top area. Every number on both cards is verified like the rest. Neither card names a repo.
+code area you rarely work in. Every number on both cards is verified. Neither card names a repo.
 
 `run.py` prints a `persona:` line with the three measures, so a team can sanity-check the cut-offs against each
 other's results.
