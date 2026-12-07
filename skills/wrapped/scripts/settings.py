@@ -3,7 +3,7 @@
 Usage:
   python settings.py [--out-dir ~/wrapped/2026] show
   python settings.py [--out-dir ~/wrapped/2026] set <name> <value>
-  python settings.py [--out-dir ~/wrapped/2026] set strict|standard|open      (short for: set preset ...)
+  python settings.py [--out-dir ~/wrapped/2026] set strict|standard      (short for: set preset ...)
 
 Names: preset, theme, open, card-images, paper, video-seconds, music. Everything else is edited in wrapped.toml.
 

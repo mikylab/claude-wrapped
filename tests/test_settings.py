@@ -58,6 +58,23 @@ class SettingsCase(unittest.TestCase):
     def load(self, out: Path) -> dict:
         return config.load(out / "wrapped.toml", user_config=None)
 
+    def test_open_is_no_longer_a_preset_but_old_files_still_load(self):
+        original = self.rendered()
+        legacy = original.replace('preset = "standard"', 'preset = "open"    ', 1)
+        self.assertNotEqual(legacy, original)
+        out = self.folder(legacy)
+        self.assertEqual(self.load(out)["privacy"]["preset"], "standard")
+        code, text = self.run_cli(out, "set", "preset", "open")
+        self.assertEqual(code, 2, text)
+        self.assertIn("preset must be strict | standard, got 'open'", text)
+        code, text = self.run_cli(out, "set", "open")
+        self.assertEqual(code, 2, text)
+        self.assertIn("set open on", text)
+        self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"), legacy)
+        code, text = self.run_cli(out, "set", "strict")
+        self.assertEqual(code, 0, text)
+        self.assertIn("privacy.preset: standard -> strict", text)
+
     def test_preset_round_trip_changes_one_line_and_keeps_comments(self):
         original = self.rendered()
         out = self.folder(original)
@@ -70,7 +87,7 @@ class SettingsCase(unittest.TestCase):
         self.assertEqual(len(original.splitlines()), len(after.splitlines()))
         self.assertEqual(len(changed), 1, changed)
         self.assertTrue(changed[0][1].startswith('preset = "strict"'))
-        self.assertIn("# strict | standard | open", changed[0][1])
+        self.assertIn("# strict | standard", changed[0][1])
         self.assertEqual(changed[0][0].index("#"), changed[0][1].index("#"))   # comment stays in its column
         self.assertEqual(self.load(out)["privacy"]["preset"], "strict")
         self.assertEqual(self.run_cli(out, "set", "preset", "standard")[0], 0)

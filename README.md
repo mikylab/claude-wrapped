@@ -90,14 +90,17 @@ or inside Claude Code: `/plugin install wrapped --marketplace mikylab/claude-wra
 
 **Presets** (any single setting can override its preset):
 
-| Setting | `strict` | `standard` (default) | `open` |
-|---|---|---|---|
-| Claude usage stats | off | metadata only | metadata only |
-| Repo names | aliases ("Project A") | real | real |
-| Teammate names | hidden | full | full |
-| Commit subjects in facts | dropped | redacted | redacted |
-| README/CHANGELOG/ADR summaries | off | on | on |
-| Loose-ends appendix | off | on | on |
+| Setting | `strict` | `standard` (default) |
+|---|---|---|
+| Claude usage stats | off | metadata only |
+| Repo names | aliases ("Project A") | real |
+| Teammate names | hidden | full |
+| Commit subjects in facts | dropped | redacted |
+| README/CHANGELOG/ADR summaries | off | on |
+| Loose-ends appendix | off | on |
+
+Switch with `/wrapped configure strict` or `/wrapped configure standard`. (0.1 also had an `open` preset that was
+identical to `standard`; a settings file that still says `open` loads as `standard`.)
 
 Picking the "social" audience suggests `strict`. Settings live in `~/.claude/wrapped/config.toml` (your defaults)
 and `<output>/wrapped.toml` (one run). See

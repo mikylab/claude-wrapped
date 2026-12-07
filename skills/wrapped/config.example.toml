@@ -34,14 +34,14 @@ names = []                   # full names, so credit goes to the right person
 # aliases = { "jdoe42" = "Jane Doe" }
 
 [privacy]
-#                       strict      standard (default)   open
-# claude_usage          false       true                 true
-# repo_names            "alias"     "real"               "real"
-# teammates             "hidden"    "full"               "full"
-# commit_subjects       "drop"      "redacted"           "redacted"
-# docs_summaries        false       true                 true
-# loose_ends            false       true                 true
-preset = "standard"          # strict | standard | open. Any setting below overrides the preset.
+#                       strict      standard (default)
+# claude_usage          false       true
+# repo_names            "alias"     "real"
+# teammates             "hidden"    "full"
+# commit_subjects       "drop"      "redacted"
+# docs_summaries        false       true
+# loose_ends            false       true
+preset = "standard"          # strict | standard. Any setting below overrides the preset.
 # claude_usage = true
 # claude_projects = { include = ["*"], exclude = ["*scratch*"] }
 # repo_names = "real"        # real | alias ("Project A", "Project B")

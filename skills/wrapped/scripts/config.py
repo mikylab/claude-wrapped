@@ -80,8 +80,9 @@ PRESETS: dict[str, dict] = {
         "commit_subjects": "drop", "docs_summaries": False, "loose_ends": False,
     }},
     "standard": {},
-    "open": {"privacy": {"teammates": "full", "repo_names": "real"}},
 }
+# Older names that still load. "open" was a third level identical to "standard" and was removed in 0.2.
+PRESET_ALIASES = {"open": "standard"}
 
 THEMES: dict[str, dict] = {
     # warm orange family with a violet contrast field; the default, made for Claude Code users
@@ -151,6 +152,8 @@ def load(project_config: str | Path | None = None, overrides: dict | None = None
     # preset: explicit choice, else suggested by audience
     audience = explicit.get("person", {}).get("audience", DEFAULTS["person"]["audience"])
     preset = explicit.get("privacy", {}).get("preset") or AUDIENCE_PRESET.get(audience, "standard")
+    preset = PRESET_ALIASES.get(preset, preset)
+    explicit.get("privacy", {}).pop("preset", None)
     if preset not in PRESETS:
         raise ConfigError(f"privacy.preset must be one of {sorted(PRESETS)}, got {preset!r}")
 

@@ -168,7 +168,7 @@ exclude = []
 exclude_paths = []
 
 [privacy]
-preset = "standard"          # strict | standard | open
+preset = "standard"          # strict | standard
 
 [brand]
 theme = "ember"              # ember | forest | terminal | neon
