@@ -1,6 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "mikylab",
+  "description": "Mikyla Bowen's Claude Code plugins. /wrapped turns your year of git commits and Claude Code usage into a story page, a Year in Review PDF and a short video.",
   "owner": {
     "name": "Mikyla Bowen"
   },
