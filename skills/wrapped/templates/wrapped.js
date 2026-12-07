@@ -87,12 +87,14 @@
   });
   // Film mode (wrapped.html?film=1): one full-bleed card, no chrome, and time set from outside.
   //   &cards=a,b   only these cards, in this order      &per=3   seconds each card is shown
-  //   &t=1.5       open at this time
+  //   &t=1.5       open at this time                    &square=1  lay the card out for a square frame
+  //                                                      (the persona and teammate images for posting)
   // __film(t) puts the page in its exact state at second t. Entrances are scrubbed, never played,
   // so the same t always gives the same picture: that is what the video and the card images are made from.
   const params = new URLSearchParams(location.search);
   if (params.has("film")) {
     root.classList.add("film");
+    if (params.has("square")) root.classList.add("square");
     const want = (params.get("cards") || "").split(",").filter(Boolean);
     const reel = want.length ? want.map((k) => cards.find((c) => c.dataset.card === k)).filter(Boolean) : cards;
     cards.forEach((c) => { if (!reel.includes(c)) c.remove(); });

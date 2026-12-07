@@ -578,7 +578,7 @@ def card_persona(K: Claims):
     if not K.get("claude.disabled") and K.get("persona.claude_share") is not None:
         bars.append(_bar("With Claude", K.show("persona.claude_share", "pct"), p["claude_share"]))
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[p["part"]])}</span><span>{K.show("window.end", "year")}</span></p>
-{_title(p["word"], p["noun"], 9, 125)}
+{_title(p["word"], p["noun"], 10.7, 149)}
 <div class="holo-art">{_figure(p)}</div>
 {day_strip(K)}
 <div class="holo-bars">{"".join(bars)}</div>'''
@@ -606,7 +606,7 @@ def card_teammate(K: Claims):
         because = (f'{K.show("git.totals.areas.0.share", "pct")} of your commits are mostly '
                    f'{e(K.show("persona.area", "text"))}; they bring the {e(t["area"])}.')
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[t["part"]])}</span><span>Ideal teammate</span></p>
-{_title(t["word"], t["noun"], 7.5, 100)}
+{_title(t["word"], t["noun"], 10.7, 149)}
 <div class="holo-art">{_figure(t)}</div>'''
     return f'''<p class="say">Your ideal teammate</p>
 {_holo(t["part"], inner, "holo mate")}

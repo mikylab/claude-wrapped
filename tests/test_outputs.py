@@ -202,6 +202,42 @@ class TestCardImages(OutputCase):
         for p in made:
             self.assertEqual(browser.png_size(p), (1080, 1920))
 
+    def test_square_images_are_1080_square(self):
+        import export_cards
+        made = export_cards.export(self.out / "wrapped.html", self.out / "sq", self.need_browser(),
+                                   keys=["persona", "teammate"])
+        if not made:
+            self.skipTest("the browser on this machine could not take a screenshot")
+        names = sorted(p.name for p in made)
+        self.assertEqual(names, ["19-persona.png", "20-teammate.png", "persona-square.png", "teammate-square.png"])
+        for p in made:
+            want = (1080, 1080) if p.name.endswith("-square.png") else (1080, 1920)
+            self.assertEqual(browser.png_size(p), want, p.name)
+
+    def test_square_only_for_persona_and_teammate(self):
+        import export_cards
+        self.assertEqual(export_cards.SQUARE_CARDS, ("persona", "teammate"))
+        jobs = export_cards.jobs(self.out / "wrapped.html", self.out / "cards", ["intro", "persona", "summary"])
+        squares = [png.name for png, _, size in jobs if size == (1080, 1080)]
+        self.assertEqual(squares, ["persona-square.png"])
+        self.assertTrue(all("square=1" in url for png, url, size in jobs if size == (1080, 1080)))
+        self.assertFalse(any("square=1" in url for png, url, size in jobs if size != (1080, 1080)))
+
+    def test_full_export_clears_old_square_images(self):
+        import export_cards
+        out = self.out / "stale"
+        out.mkdir(exist_ok=True)
+        for name in ("persona-square.png", "03-old.png"):
+            (out / name).write_bytes(b"old")
+        export_cards.export(self.out / "wrapped.html", out, str(self.out / "no-such-browser.exe"))
+        self.assertFalse((out / "persona-square.png").exists())
+        self.assertFalse((out / "03-old.png").exists())
+
+    def test_page_supports_square_film_mode(self):
+        script = self.page.split("<script>")[-1]
+        self.assertIn('params.has("square")', script)
+        self.assertIn(".film.square", self.page)
+
     def test_card_keys_come_from_the_page(self):
         import export_cards
         keys = export_cards.card_keys(self.page)

@@ -2,7 +2,8 @@
 
 Usage:
   python export_cards.py --out-dir ~/wrapped/2026 [--cards intro,summary]
-Writes <out>/cards/NN-key.png. The numbers on the images are the page's own, so run verify.py (or run.py) first.
+Writes <out>/cards/NN-key.png, plus persona-square.png and teammate-square.png (1080x1080, for posting in a team
+channel). The numbers on the images are the page's own, so run verify.py (or run.py) first.
 """
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ import browser as browsermod  # noqa: E402
 import config as cfgmod  # noqa: E402
 
 WIDTH, HEIGHT = 1080, 1920
+SQUARE = 1080
+SQUARE_CARDS = ("persona", "teammate")
 
 
 def card_keys(page: str) -> list[str]:
@@ -25,29 +28,37 @@ def card_keys(page: str) -> list[str]:
     return re.findall(r'<section class="[^"]*" data-card="([a-z_]+)"', page)
 
 
-def export(page: Path, out_dir: Path, browser: str, keys: list[str] | None = None) -> list[Path]:
-    """Screenshot the page's film mode once per card. Returns the images written, in card order."""
+def jobs(page: Path, out_dir: Path, keys: list[str] | None = None) -> list[tuple[Path, str, tuple[int, int]]]:
+    """(image, film-mode URL, size) for each image to take: every built card (or those in `keys`) at story size,
+    plus a square image of the persona and teammate cards, the ones made for posting in a team channel."""
     page = Path(page).resolve()
     built = card_keys(page.read_text(encoding="utf-8"))
+    out = [(out_dir / f"{n:02d}-{key}.png", f"{page.as_uri()}?film=1&cards={key}&t=60", (WIDTH, HEIGHT))
+           for n, key in enumerate(built, 1) if keys is None or key in keys]
+    out += [(out_dir / f"{key}-square.png", f"{page.as_uri()}?film=1&square=1&cards={key}&t=60", (SQUARE, SQUARE))
+            for key in built if key in SQUARE_CARDS and (keys is None or key in keys)]
+    return out
+
+
+def export(page: Path, out_dir: Path, browser: str, keys: list[str] | None = None) -> list[Path]:
+    """Screenshot the page's film mode once per image. Returns the images written, story cards first."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    if keys is None:
-        for old in out_dir.glob("[0-9][0-9]-*.png"):   # cards cut since the last run should not linger
+    if keys is None:       # cards cut since the last run should not linger
+        for old in [*out_dir.glob("[0-9][0-9]-*.png"), *out_dir.glob("*-square.png")]:
             browsermod.remove_old(old)
-    jobs = [(out_dir / f"{n:02d}-{key}.png", f"{page.as_uri()}?film=1&cards={key}&t=60")
-            for n, key in enumerate(built, 1) if keys is None or key in keys]
 
     def shoot(job) -> Path | None:
-        png, url = job
-        if not browsermod.screenshot(browser, url, png, WIDTH, HEIGHT):
+        png, url, want = job
+        if not browsermod.screenshot(browser, url, png, *want):
             return None
         try:
             size = browsermod.png_size(png)
         except (ValueError, OSError):        # a cut-short or unreadable image is a failed image, not a crash
             return None
-        return png if size == (WIDTH, HEIGHT) else None
+        return png if size == want else None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        return [p for p in pool.map(shoot, jobs) if p]
+        return [p for p in pool.map(shoot, jobs(page, out_dir, keys)) if p]
 
 
 def main(argv=None) -> int:
