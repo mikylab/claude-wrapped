@@ -183,37 +183,51 @@ claude_projects = {{ include = ["*"], exclude = ["*scratch*"] }}
 def build_claude_home(home: Path) -> Path:
     proj = home / "projects"
 
-    def session(folder: str, cwd: str, sid: str, start_hour: int, day: str):
+    def session(folder: str, cwd: str, sid: str, start_hour: int, day: str, resumed: bool = False):
         d = proj / folder
         d.mkdir(parents=True, exist_ok=True)
+        at = lambda clock: f"{day}T{start_hour:02d}:{clock}Z"  # noqa: E731
+        first_usage = {"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 1000,
+                       "cache_creation_input_tokens": 10}
+        # Claude Code writes one line per content block of a reply; every line repeats the reply's message.id,
+        # requestId and usage. This reply has two blocks, so two lines: it is still one turn with one usage.
+        reply = {"model": "claude-opus-5-5", "role": "assistant", "id": f"msg_{sid}_1", "usage": first_usage}
         lines = [
-            {"type": "user", "timestamp": f"{day}T{start_hour:02d}:00:00.000Z", "sessionId": sid, "cwd": cwd,
+            {"type": "user", "timestamp": at("00:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-u1",
              "version": "2.1.100", "message": {"role": "user", "content": "SECRET_PROMPT_TEXT please help"}},
-            {"type": "assistant", "timestamp": f"{day}T{start_hour:02d}:01:00.000Z", "sessionId": sid, "cwd": cwd,
+            {"type": "assistant", "timestamp": at("01:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a1",
+             "requestId": f"req_{sid}_1", "version": "2.1.100",
+             "message": {**reply, "content": [{"type": "text", "text": "SECRET_ASSISTANT_TEXT"}]}},
+            {"type": "assistant", "timestamp": at("01:00.500"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a2",
+             "requestId": f"req_{sid}_1", "version": "2.1.100",
+             "message": {**reply, "content": [{"type": "tool_use", "id": f"toolu_{sid}_1", "name": "Bash",
+                                               "input": {"command": "echo SECRET_TOOL_INPUT"}}]}},
+            {"type": "user", "timestamp": at("02:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-u2",
              "version": "2.1.100",
-             "message": {"model": "claude-opus-5-5", "role": "assistant",
-                         "usage": {"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 1000,
-                                   "cache_creation_input_tokens": 10},
-                         "content": [{"type": "text", "text": "SECRET_ASSISTANT_TEXT"},
-                                     {"type": "tool_use", "id": "t1", "name": "Bash",
-                                      "input": {"command": "echo SECRET_TOOL_INPUT"}}]}},
-            {"type": "user", "timestamp": f"{day}T{start_hour:02d}:02:00.000Z", "sessionId": sid, "cwd": cwd,
-             "version": "2.1.100",
-             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1",
+             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_{sid}_1",
                                                       "content": "SECRET_TOOL_RESULT"}]}},
-            {"type": "assistant", "timestamp": f"{day}T{start_hour:02d}:45:00.000Z", "sessionId": sid, "cwd": cwd,
-             "version": "2.1.120",
-             "message": {"model": "claude-sonnet-5-5", "role": "assistant",
+            {"type": "assistant", "timestamp": at("45:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a3",
+             "requestId": f"req_{sid}_2", "version": "2.1.120",
+             "message": {"model": "claude-sonnet-5-5", "role": "assistant", "id": f"msg_{sid}_2",
                          "usage": {"input_tokens": 200, "output_tokens": 80},
                          "content": [{"type": "tool_use", "id": "t2", "name": "Edit", "input": {"x": 1}},
                                      {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"x": 2}}]}},
+            # a record whose timestamp is not a string: skipped, never fatal
+            {"type": "user", "timestamp": 1767225600, "sessionId": sid, "cwd": cwd, "version": "2.1.100",
+             "message": {"role": "user", "content": "SECRET_PROMPT_TEXT odd"}},
         ]
         with (d / f"{sid}.jsonl").open("a", encoding="utf-8") as fh:
             for ln in lines:
                 fh.write(json.dumps(ln) + "\n")
             fh.write("not json at all\n")
+        if resumed:
+            # a resumed session starts a new file that repeats the earlier messages (same uuids and message ids)
+            # under the new session's id; nothing in it is new, so it adds nothing
+            with (d / f"{sid}-resumed.jsonl").open("w", encoding="utf-8") as fh:
+                for ln in lines:
+                    fh.write(json.dumps({**ln, "sessionId": f"{sid}-resumed"}) + "\n")
 
-    session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s1", 15, "2026-03-03")
+    session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s1", 15, "2026-03-03", resumed=True)
     session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s2", 22, "2026-03-04")
     session("C--work-dashboards", "C:/work/dashboards", "s3", 16, "2026-11-20")
     session("C--work-dashboards", "C:/work/dashboards", "s0", 16, "2025-11-20")   # out of window

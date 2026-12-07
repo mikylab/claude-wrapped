@@ -231,6 +231,21 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual([(m["model"], m["share"]) for m in f["models"]],
                          [("claude-opus-5-5", 0.5), ("claude-sonnet-5-5", 0.3), ("claude-haiku-5-5-20261001", 0.2)])
 
+    def test_block_lines_and_resumed_copies_count_once(self):
+        # every reply in sessions s1-s3 is written as two lines with one message.id, and s1 was resumed into a
+        # second file that repeats it; none of that may add a session, turn, prompt, token or tool use
+        self.assertTrue((self.fx["claude_home"] / "projects" / "C--work-transit-pipeline" / "s1-resumed.jsonl").is_file())
+        f = self.facts()
+        self.assertEqual((f["sessions"], f["assistant_turns"], f["prompts"]), (4, 10, 5))
+        self.assertEqual(f["tokens"]["cache_creation_input_tokens"], 30)
+        self.assertEqual(f["models"][0], {"model": "claude-opus-5-5", "share": 0.5})
+
+    def test_records_with_odd_timestamps_are_skipped(self):
+        for ts in (1767225600, None, ["2026-01-01"], {"t": 1}, "not a time"):
+            line = json.dumps({"type": "user", "timestamp": ts, "message": {"content": "x"}})
+            m = collect_claude.extract(line)
+            self.assertTrue(m is None or collect_claude._parse_ts(m["timestamp"], None) is None, ts)
+
     def test_tools_group_mcp_by_server(self):
         self.assertEqual([(t["tool"], t["uses"], t["mcp"]) for t in self.facts()["top_tools"]], [
             ("Bash", 6, False), ("Edit", 4, False), ("Read", 3, False), ("github (MCP)", 3, True),

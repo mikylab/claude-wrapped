@@ -1,9 +1,11 @@
 """Collect Claude Code usage facts for /wrapped. Metadata only, stdlib only.
 
 What is read from ~/.claude/projects/*/*.jsonl, per line, and nothing else:
-  timestamp, sessionId, cwd (basename only), version, type,
+  timestamp, sessionId, cwd (basename only), version, type, uuid, requestId, message.id,
   message.model, message.usage.{input,output,cache_creation_input,cache_read_input}_tokens,
-  message.content[].name for blocks of type "tool_use" (the tool's name, never its input).
+  message.content[].name and .id for blocks of type "tool_use" (the tool's name, never its input).
+uuid, requestId, message.id and the tool_use id are only used to count a reply once: Claude Code writes one line
+per content block, each repeating the reply's usage, and a resumed session repeats earlier lines in a new file.
 Prompt text, replies, tool inputs and tool results are never copied out. history.jsonl is never opened.
 
 What is read from config: names of skills/agents/commands folders, names of installed plugins,
@@ -80,18 +82,22 @@ def extract(line: str) -> dict | None:
         rec = json.loads(line)
     except (json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(rec, dict) or not rec.get("timestamp"):
+    if not isinstance(rec, dict) or not isinstance(rec.get("timestamp"), str) or not rec["timestamp"]:
         return None
     msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
     usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
     tools = []
     content = msg.get("content")
     if isinstance(content, list):
-        tools = [b.get("name") for b in content
+        tools = [(b.get("id") if isinstance(b.get("id"), str) else None, b.get("name")) for b in content
                  if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("name"), str)]
     cwd = rec.get("cwd")
+    ident = lambda v: v if isinstance(v, str) and v else None  # noqa: E731
     return {
         "timestamp": rec["timestamp"],
+        "uuid": ident(rec.get("uuid")),
+        # one reply is written as one line per content block, each repeating message.id, requestId and usage
+        "reply": (ident(msg.get("id")), ident(rec.get("requestId"))) if ident(msg.get("id")) else None,
         "session": str(rec.get("sessionId") or ""),
         "project": Path(cwd).name if isinstance(cwd, str) and cwd else None,
         "version": rec.get("version") if isinstance(rec.get("version"), str) else None,
@@ -104,7 +110,9 @@ def extract(line: str) -> dict | None:
     }
 
 
-def _parse_ts(ts: str, tz) -> dt.datetime | None:
+def _parse_ts(ts, tz) -> dt.datetime | None:
+    if not isinstance(ts, str):
+        return None
     try:
         t = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except ValueError:
@@ -162,6 +170,8 @@ def collect(cfg: dict, home: Path) -> dict:
     versions: set[str] = set()
     prompts = 0
     skipped_projects = 0
+    seen_lines: set[str] = set()                  # uuids: a resumed session repeats earlier lines in a new file
+    replies: dict[tuple, set] = {}                # (message.id, requestId) -> tool_use ids counted for that reply
 
     files = sorted(proj_root.glob("*/*.jsonl")) if proj_root.is_dir() else []
     for f in files:
@@ -174,6 +184,18 @@ def collect(cfg: dict, home: Path) -> dict:
                     continue
                 t = _parse_ts(m["timestamp"], tz)
                 if t is None or not (start <= t.date() <= end):
+                    continue
+                if m["uuid"]:
+                    if m["uuid"] in seen_lines:
+                        continue
+                    seen_lines.add(m["uuid"])
+                if m["type"] == "assistant" and m["reply"] and m["reply"] in replies:
+                    # another block of a reply already counted: only tool uses not seen yet are added
+                    done = replies[m["reply"]]
+                    for tid, name in m["tools"]:
+                        if tid is None or tid not in done:
+                            done.add(tid)
+                            tools[name] += 1
                     continue
                 label = m["project"] or f.parent.name
                 if not project_allowed(label, rules):
@@ -190,7 +212,9 @@ def collect(cfg: dict, home: Path) -> dict:
                     if m["model"] and not m["model"].startswith("<"):
                         models[m["model"]] += 1
                     tokens.update(m["usage"])
-                    tools.update(m["tools"])
+                    tools.update(name for _, name in m["tools"])
+                    if m["reply"]:
+                        replies[m["reply"]] = {tid for tid, _ in m["tools"]}
                     by_hour[t.hour] += 1
                     by_weekday[t.strftime("%A")] += 1
                 if m["version"]:
@@ -250,7 +274,8 @@ def dry_run(cfg: dict, home: Path) -> dict:
         "project_folders": len(folders),
         "transcript_files": len(list(proj_root.glob("*/*.jsonl"))) if proj_root.is_dir() else 0,
         "fields_read": ["timestamp", "sessionId", "cwd (folder name only)", "version", "type",
-                        "message.model", "message.usage token counts", "tool_use block names"],
+                        "uuid, requestId, message.id (to count each reply once)",
+                        "message.model", "message.usage token counts", "tool_use block names and ids"],
         "never_read": sorted(NEVER_OPEN) + ["prompt/response text", "tool inputs", "tool results",
                                             "settings.json values"],
     }
