@@ -31,6 +31,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-claude", action="store_true",
                     help="skip Claude Code usage for this run; no transcript file is opened")
     ap.add_argument("--no-card-images", action="store_true", help="skip the per-card PNGs for this run")
+    ap.add_argument("--no-open", action="store_true", help="don't open the page in a browser when it's built")
     a = ap.parse_args(argv)
     cfgmod.safe_console()
     home = Path(cfgmod.expand(a.claude_home))
@@ -71,6 +72,13 @@ def main(argv=None) -> int:
                   if made else "cards:    the browser could not save card images; the page itself is fine")
         else:
             print("cards:    no Chrome, Edge or Chromium found, so no card images (the page itself is fine)")
+    if result["ok"]:
+        link = (out / "wrapped.html").resolve().as_uri()
+        print(f"link:     {link}")
+        if cfg["outputs"]["open"] and not a.no_open:
+            import webbrowser
+            if not webbrowser.open(link):
+                print("open:     couldn't open a browser here; use the link above")
     return 0 if result["ok"] else 1
 
 

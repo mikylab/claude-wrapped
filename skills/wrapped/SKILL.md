@@ -94,9 +94,11 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/run.py"
 ```
 
 One command: collects git and Claude Code facts, writes `facts.json`, builds `wrapped.html`, verifies every
-number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`. It prints counts only. Pass `--out-dir` if
-step 1 used a different folder, `--no-card-images` to skip the PNGs. If it prints `FAILED` or `PROBLEM`, fix the
-cause and rerun; never hand over a page that didn't verify.
+number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`. It prints counts only. When the page
+verifies it prints a `link:` line (a `file:///` URL) and opens the page in the default browser (`outputs.open =
+false`, or `--no-open` for one run, turns that off). Pass `--out-dir` if step 1 used a different folder,
+`--no-card-images` to skip the PNGs. If it prints `FAILED` or `PROBLEM`, fix the cause and rerun; never hand over a
+page that didn't verify.
 
 Card images use a Chrome, Edge or Chromium already installed (`outputs.browser` or `WRAPPED_BROWSER` points at a
 specific one). If none is found it prints one line saying so; that is not a failure, the page is fine. Never tell
@@ -115,8 +117,9 @@ many commits by "others" under a name that looks like the person, point it out: 
 
 ### 4. Hand over, then offer extras
 
-Give the path to `wrapped.html` (open in a browser; `wrapped.html#5` opens on card 5), mention the card images in
-`<out>/cards/` if they were made, and list any skipped cards with what would fill them. Then offer, in one short
+Give the page as a clickable Markdown link built from the `link:` line, e.g. `[Open your Wrapped](file:///…/wrapped.html)`
+(say it has already opened in their browser unless `outputs.open` is off; adding `#5` to the link opens on card 5).
+Give the folder path too, mention the card images in `<out>/cards/` if they were made, and list any skipped cards with what would fill them. Then offer, in one short
 list, the optional extras. Don't ask for them up front. Leave out the Year in Review if `outputs.review = false`
 and the video if `outputs.video = false`:
 

@@ -118,8 +118,9 @@ python $S/merge_facts.py    --config wrapped.toml --out facts.json
 
 `run.py` is the one command for the page: it writes `facts.json` and `wrapped.html` in the output folder
 (default `~/wrapped/<year>`), checks every number, and saves one PNG per card to `cards/` (skip with
-`--no-card-images` or `outputs.card_images = false`). The rest are separate commands, each taking the same
-`--out-dir`:
+`--no-card-images` or `outputs.card_images = false`). When the page verifies it prints a `link:` line and opens
+it in your default browser (skip with `--no-open` or `outputs.open = false`). The rest are separate commands,
+each taking the same `--out-dir`:
 
 ```bash
 S=skills/wrapped/scripts

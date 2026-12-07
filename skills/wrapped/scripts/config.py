@@ -56,6 +56,7 @@ DEFAULTS: dict = {
         "wrapped": True,
         "video": True,
         "card_images": True,           # one PNG per card, when a browser is installed
+        "open": True,                  # open wrapped.html in the default browser after a build that verified
         "browser": "",                 # path to Chrome, Edge or Chromium; empty = find one
         "cards": [
             "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",

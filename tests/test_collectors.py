@@ -328,7 +328,32 @@ class TestAutoconfig(FixtureCase):
         d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee")
         (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
         self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]),
-                                   "--no-card-images"]), 0)
+                                   "--no-card-images", "--no-open"]), 0)
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
         self.assertEqual(facts["git"]["totals"]["commits"], 11)
         self.assertTrue((out / "wrapped.html").is_file())
+
+    def test_run_prints_a_link_and_opens_the_page_unless_told_not_to(self):
+        import contextlib
+        import io
+        import autoconfig
+        import run
+        from unittest import mock
+        out = self.tmp / "open out é"
+        out.mkdir()
+        d = autoconfig.detect(self.tmp / "no-home")
+        d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee",
+                 repos=[str(self.fx["transit"])], start="2026-01-01", end="2026-12-31")
+        (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
+        link = (out / "wrapped.html").resolve().as_uri()
+        base = ["--out-dir", str(out), "--no-claude", "--no-card-images"]
+        for extra, opens in (([], True), (["--no-open"], False)):
+            with self.subTest(extra=extra), mock.patch("webbrowser.open", return_value=True) as opened:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(run.main(base + extra), 0)
+                self.assertIn(f"link:     {link}", buf.getvalue())
+                if opens:
+                    opened.assert_called_once_with(link)
+                else:
+                    opened.assert_not_called()
