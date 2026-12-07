@@ -371,10 +371,8 @@ class TestFailuresAreFriendly(FixtureCase):
         import browser
         import export_cards
         out = self.settings_folder("locked-cards", self.good_toml())
-        locked = getattr(browser, "OutputLocked", PermissionError)
         with mock.patch.object(browser, "find_browser", return_value="chrome"), \
-                mock.patch.object(export_cards, "export", side_effect=locked("cards/01.png is open in another "
-                                                                             "program; close it and try again")):
+                mock.patch.object(export_cards, "export", side_effect=browser.OutputLocked(out / "cards" / "01-intro.png")):
             import contextlib
             import io
             import run
@@ -384,7 +382,7 @@ class TestFailuresAreFriendly(FixtureCase):
         text = buf.getvalue()
         self.assertEqual(code, 0, text)
         self.assertNotIn("Traceback", text)
-        self.assertIn("cards:    cards/01.png is open in another program", text)
+        self.assertIn("cards:    close 01-intro.png and rerun", text)
 
     def test_missing_git_is_one_clear_line(self):
         def fail(args):

@@ -86,11 +86,9 @@ def main(argv=None) -> int:
     if result["ok"] and cfg["outputs"]["card_images"] and not a.no_card_images:
         found = browsermod.find_browser(cfg)
         if found:
-            # browser.OutputLocked (a card image open in another program) where browser.py defines it
-            locked = getattr(browsermod, "OutputLocked", PermissionError)
             try:
                 made = export_cards.export(out / "wrapped.html", out / "cards", found)
-            except (locked, OSError) as exc:
+            except OSError as exc:  # includes browser.OutputLocked: a card image open in another program
                 print(f"cards:    {(str(exc).strip().splitlines() or [type(exc).__name__])[0]}")
             else:
                 print(f"cards:    {len(made)} images in {(out / 'cards').as_posix()}"

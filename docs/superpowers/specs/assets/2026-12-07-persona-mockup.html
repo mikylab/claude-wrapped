@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>/wrapped persona cards: v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e7f2; color: #1d1b26; font-family: "Instrument Sans", system-ui, sans-serif; }
+  header, main { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 40px; }
+  h1 { font-family: "Bricolage Grotesque"; font-weight: 800; font-size: 40px; margin: 0 0 8px; letter-spacing: -.02em; }
+  header p { max-width: 74ch; line-height: 1.5; margin: 0 0 8px; }
+  h2 { font-family: "Bricolage Grotesque"; font-size: 22px; margin: 32px 0 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-end; }
+  .note { font-size: 14px; line-height: 1.45; max-width: 64ch; margin: 14px 0 0; }
+
+  .card { --w: 260px; width: var(--w); aspect-ratio: 5 / 7; border-radius: 18px; padding: 6px; flex: none;
+          background: conic-gradient(from 210deg, #8ef0d6, #b9a6ff, #ffb3e1, #fff3a1, #8ef0d6); }
+  .in { height: 100%; border-radius: 13px; background: var(--sky); color: var(--ink); padding: 14px 15px; display: flex; flex-direction: column; overflow: hidden; }
+  .top { display: flex; justify-content: space-between; font-size: 11px; opacity: .8; }
+  .name { font-family: "Bricolage Grotesque"; font-stretch: 75%; font-weight: 800; font-size: 29px; line-height: .9; letter-spacing: -.01em; margin-top: 6px; }
+  .art { flex: 1 1 0; min-height: 0; display: grid; place-items: center; }
+  .art svg { width: 100%; height: 100%; }
+  .day24 { margin: 2px 0 10px; }
+  .day24 svg { width: 100%; display: block; }
+  .day24 .lab { display: flex; justify-content: space-between; font-size: 10px; opacity: .7; margin-top: 3px; }
+  .stats { display: grid; gap: 5px; font-size: 11px; }
+  .bar { display: grid; grid-template-columns: 86px 1fr; align-items: center; gap: 6px; white-space: nowrap; }
+  .bar i { height: 6px; border-radius: 3px; background: var(--soft); }
+  .bar i::after { content: ""; display: block; height: 100%; width: var(--v); border-radius: 3px; background: var(--ink); opacity: .85; }
+  .mate { display: flex; flex-direction: column; gap: 6px; }
+  .mate .card { --w: 160px; padding: 4px; border-radius: 11px; }
+  .mate .in { padding: 9px; border-radius: 8px; }
+  .mate .name { font-size: 17px; }
+  .mate .stats, .mate .top, .mate .day24 { display: none; }
+  .mate small { font-size: 12px; max-width: 170px; line-height: 1.35; }
+  .night   { --sky: #231a4f; --ink: #f3f0ff; --soft: #3d3480; --hl: #ffe27a; }
+  .dawn    { --sky: #fbe3ef; --ink: #3a1d33; --soft: #f2bcd6; --hl: #ff6b8b; }
+  .day     { --sky: #d6ecff; --ink: #142a44; --soft: #a9d1f5; --hl: #f5b400; }
+  .evening { --sky: #4a1f4f; --ink: #ffe9f6; --soft: #6e3474; --hl: #ff9fc8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>When you work picks the animal. What you work on picks its gear.</h1>
+  <p>Night owl → owl, early bird → robin, nine-to-five → bee, evening shift → fox. Pipeline Builder wears a hard hat, Safety Netter carries a net, Explainer wears glasses, Systems Tuner holds a wrench. Both halves of the name show up in the picture.</p>
+  <p>The halo is gone. Your hours are now a <b>24-hour strip</b> under the animal: one bar per hour, your busiest hour highlighted, with midnight, 6 am, noon and 6 pm marked. Invented data throughout.</p>
+</header>
+<main>
+  <h2>You and the teammate who fills your gaps</h2>
+  <div class="row">
+    <div class="card night" id="owl"></div>
+    <div class="mate"><div class="card dawn" id="robin-mate"></div><small>Your ideal teammate: on at dawn, and loves tests (yours touch tests 14% of the time)</small></div>
+  </div>
+
+  <h2>Two more from the set</h2>
+  <div class="row">
+    <div class="card day" id="bee"></div>
+    <div class="card evening" id="fox"></div>
+  </div>
+  <p class="note">The set would be 4 animals × the gear for each kind of work (about 10), so around 40 combinations, all drawn from the same few shapes so they feel like one family.</p>
+</main>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const el = (p, tag, a) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); p.appendChild(n); return n; };
+const H = {
+  night: [3,2,1,0,0,0,0,0,1,2,3,3,2,3,4,4,5,6,8,9,12,16,14,8],
+  dawn:  [0,0,0,0,0,6,12,15,13,9,7,6,4,5,4,3,2,1,0,0,0,0,0,0],
+  day:   [0,0,0,0,0,0,1,3,7,11,12,10,6,9,11,12,10,6,3,1,0,0,0,0],
+  evening:[1,0,0,0,0,0,0,1,2,3,4,4,3,4,5,6,8,11,14,15,12,7,4,2],
+};
+const eyes = (s, x1, x2, y, r, c) => [x1, x2].forEach(x => { el(s, "circle", { cx: x, cy: y, r, fill: c }); el(s, "circle", { cx: x + r * .35, cy: y - r * .35, r: r * .33, fill: "#fff" }); });
+
+const ANIMAL = {
+  owl(s) {
+    el(s, "path", { d: "M62 70 L70 42 L84 62 Z M138 70 L130 42 L116 62 Z", fill: "#a98bd6" });
+    el(s, "ellipse", { cx: 100, cy: 112, rx: 44, ry: 52, fill: "#a98bd6" });
+    el(s, "ellipse", { cx: 100, cy: 132, rx: 27, ry: 30, fill: "#e6dcf7" });
+    [[90, 122], [110, 122], [100, 134], [90, 146], [110, 146]].forEach(([x, y]) => el(s, "path", { d: `M${x - 5} ${y} q5 6 10 0`, stroke: "#a98bd6", "stroke-width": 2.5, fill: "none", "stroke-linecap": "round" }));
+    el(s, "circle", { cx: 82, cy: 88, r: 16, fill: "#fff6d6" }); el(s, "circle", { cx: 118, cy: 88, r: 16, fill: "#fff6d6" });
+    eyes(s, 82, 118, 88, 8, "#1d1b26");
+    el(s, "path", { d: "M95 100 L105 100 L100 110 Z", fill: "#f5b400" });
+    el(s, "ellipse", { cx: 88, cy: 166, rx: 7, ry: 4, fill: "#f5b400" }); el(s, "ellipse", { cx: 112, cy: 166, rx: 7, ry: 4, fill: "#f5b400" });
+  },
+  robin(s) {
+    el(s, "path", { d: "M58 120 L30 104 L36 128 Z", fill: "#6b5a4e" });
+    el(s, "circle", { cx: 100, cy: 112, r: 46, fill: "#8a7466" });
+    el(s, "circle", { cx: 104, cy: 124, r: 30, fill: "#ff7b5c" });
+    eyes(s, 92, 122, 94, 5.5, "#1d1b26");
+    el(s, "path", { d: "M138 100 L156 106 L138 112 Z", fill: "#f5b400" });
+    el(s, "path", { d: "M88 158 v10 M112 158 v10", stroke: "#f5b400", "stroke-width": 4, "stroke-linecap": "round" });
+  },
+  bee(s) {
+    el(s, "ellipse", { cx: 72, cy: 72, rx: 22, ry: 14, fill: "#ffffffcc", transform: "rotate(-30 72 72)" });
+    el(s, "ellipse", { cx: 128, cy: 72, rx: 22, ry: 14, fill: "#ffffffcc", transform: "rotate(30 128 72)" });
+    el(s, "ellipse", { cx: 100, cy: 116, rx: 44, ry: 46, fill: "#ffd23f" });
+    el(s, "path", { d: "M60 122 Q100 132 140 122 L138 136 Q100 146 62 136 Z M66 148 Q100 158 134 148 L126 160 Q100 168 74 160 Z", fill: "#2a2238" });
+    el(s, "path", { d: "M86 72 q-6 -16 -16 -18 M114 72 q6 -16 16 -18", stroke: "#2a2238", "stroke-width": 3, fill: "none", "stroke-linecap": "round" });
+    el(s, "circle", { cx: 70, cy: 54, r: 4, fill: "#2a2238" }); el(s, "circle", { cx: 130, cy: 54, r: 4, fill: "#2a2238" });
+    eyes(s, 86, 114, 100, 6, "#2a2238");
+    el(s, "path", { d: "M92 112 q8 6 16 0", stroke: "#2a2238", "stroke-width": 3, fill: "none", "stroke-linecap": "round" });
+  },
+  fox(s) {
+    el(s, "path", { d: "M56 58 L70 98 L90 76 Z M144 58 L130 98 L110 76 Z", fill: "#ff8a3d" });
+    el(s, "path", { d: "M62 66 L72 92 L84 78 Z M138 66 L128 92 L116 78 Z", fill: "#3a1730" });
+    el(s, "path", { d: "M52 92 Q100 64 148 92 L124 150 Q100 166 76 150 Z", fill: "#ff8a3d" });
+    el(s, "path", { d: "M66 110 Q84 118 100 150 Q116 118 134 110 L122 148 Q100 164 78 148 Z", fill: "#fff1e6" });
+    eyes(s, 84, 116, 108, 5.5, "#3a1730");
+    el(s, "ellipse", { cx: 100, cy: 146, rx: 7, ry: 5, fill: "#3a1730" });
+  },
+};
+const GEAR = {
+  hardhat(s, y) {
+    el(s, "path", { d: `M70 ${y} Q70 ${y - 32} 100 ${y - 32} Q130 ${y - 32} 130 ${y} Z`, fill: "#ffd23f", stroke: "#8a6400", "stroke-width": 2 });
+    el(s, "rect", { x: 62, y: y - 3, width: 76, height: 8, rx: 4, fill: "#ffd23f", stroke: "#8a6400", "stroke-width": 2 });
+    el(s, "rect", { x: 96, y: y - 32, width: 8, height: 30, fill: "#f0b800" });
+  },
+  net(s) {
+    el(s, "path", { d: "M150 170 L172 70", stroke: "#8a5a2b", "stroke-width": 5, "stroke-linecap": "round" });
+    el(s, "circle", { cx: 172, cy: 56, r: 20, fill: "none", stroke: "#3a1d33", "stroke-width": 3.5 });
+    el(s, "path", { d: "M156 50 L188 50 M154 60 L190 60 M158 40 L186 40 M162 70 L182 70 M164 38 V74 M172 36 V76 M180 38 V74", stroke: "#3a1d3366", "stroke-width": 1.5 });
+  },
+  glasses(s, y) {
+    el(s, "circle", { cx: 86, cy: y, r: 11, fill: "none", stroke: "#2a2238", "stroke-width": 3 });
+    el(s, "circle", { cx: 114, cy: y, r: 11, fill: "none", stroke: "#2a2238", "stroke-width": 3 });
+    el(s, "path", { d: `M97 ${y} h6`, stroke: "#2a2238", "stroke-width": 3 });
+  },
+  wrench(s) {
+    el(s, "g", {}).innerHTML = "";
+    const g = el(s, "g", { transform: "rotate(-35 160 130)" });
+    el(g, "rect", { x: 155, y: 110, width: 10, height: 62, rx: 5, fill: "#c9c3d6", stroke: "#3a1730", "stroke-width": 2 });
+    el(g, "path", { d: "M146 100 a16 16 0 1 0 28 0 l-6 10 h-16 z", fill: "#c9c3d6", stroke: "#3a1730", "stroke-width": 2 });
+  },
+};
+function strip(host, data) {
+  const m = Math.max(...data), peak = data.indexOf(m);
+  const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 240 36");
+  data.forEach((v, h) => {
+    const bh = 3 + 30 * (v / m);
+    el(s, "rect", { x: h * 10 + 1, y: 36 - bh, width: 8, height: bh, rx: 2, fill: h === peak ? "var(--hl)" : "var(--ink)", opacity: h === peak ? 1 : (v ? .55 : .18) });
+  });
+  const wrap = document.createElement("div"); wrap.className = "day24";
+  wrap.appendChild(s);
+  wrap.insertAdjacentHTML("beforeend", `<div class="lab"><span>12 am</span><span>6 am</span><span>noon</span><span>6 pm</span><span>${peak > 12 ? peak - 12 : peak} ${peak >= 12 ? "pm" : "am"} peak</span></div>`);
+  host.appendChild(wrap);
+}
+function card(id, o) {
+  const host = document.getElementById(id);
+  host.innerHTML = `<div class="in"><div class="top"><span>${o.tag}</span><span>2026</span></div><div class="name">${o.name}</div><div class="art"></div><div class="stats">${(o.stats || []).map(([k, v]) => `<div class="bar">${k}<i style="--v:${v}%"></i></div>`).join("")}</div></div>`;
+  const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 200 190");
+  host.querySelector(".art").appendChild(s);
+  ANIMAL[o.animal](s); o.gear(s);
+  strip(host.querySelector(".in"), H[o.sky]);
+  host.querySelector(".in").appendChild(host.querySelector(".stats"));
+}
+card("owl", { sky: "night", animal: "owl", gear: s => GEAR.hardhat(s, 66), tag: "Owl · hard hat", name: "Night Owl<br>Pipeline Builder",
+  stats: [["After 9 pm", 61], ["Longest streak", 37], ["Touches tests", 14], ["With Claude", 72]] });
+card("robin-mate", { sky: "dawn", animal: "robin", gear: GEAR.net, tag: "", name: "Early Bird<br>Safety Netter" });
+card("bee", { sky: "day", animal: "bee", gear: s => GEAR.glasses(s, 100), tag: "Bee · glasses", name: "Nine-to-five<br>Explainer",
+  stats: [["9 to 5", 80], ["Longest streak", 50], ["Touches docs", 58], ["With Claude", 41]] });
+card("fox", { sky: "evening", animal: "fox", gear: GEAR.wrench, tag: "Fox · wrench", name: "Evening Shift<br>Systems Tuner",
+  stats: [["After 5 pm", 48], ["Longest streak", 20], ["Touches CI", 66], ["With Claude", 35]] });
+</script>
+</body>
+</html>
