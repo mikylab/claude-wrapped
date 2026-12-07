@@ -161,7 +161,7 @@ def card_intro(K: Claims):
         when = f'<p class="say push">Wrapped<br>{label}</p>'
     return f'''<h1 class="poster pop" style="--size:{size_for("x" * longest, 34, 150)}">{poster}</h1>
 {when}
-<p class="fine" style="margin-top:3cqw">{e(role) + ". " if role else ""}A year of work, counted from git.</p>''', None
+<p class="fine" style="margin-top:3cqw">{e(role) + ". " if role else ""}Your year in git.</p>''', None
 
 
 def card_total(K: Claims):
@@ -173,11 +173,9 @@ def card_total(K: Claims):
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
 <p class="say">{plural(raw, "commit")} this year.</p>
 {year_matrix(K)}
-<p class="fine" style="margin-top:4cqw">Each column is a month, each block a day; brighter means more commits.
-{K.show("window.start", "date_long")} to {K.show("window.end", "date_long")}.
-Counted across {K.show("git.repo_count")} {plural(K.get("git.repo_count"), "repo")},
-{K.show("git.totals.active_days")} active {plural(K.get("git.totals.active_days"), "day")}.
-Only commits you authored are counted.</p>''', None
+<p class="fine" style="margin-top:4cqw">One column per month, one block per day. Your commits only, across
+{K.show("git.repo_count")} {plural(K.get("git.repo_count"), "repo")} on {K.show("git.totals.active_days")}
+{plural(K.get("git.totals.active_days"), "day")}.</p>''', None
 
 
 def year_matrix(K: Claims) -> str:
@@ -220,7 +218,7 @@ def card_projects(K: Claims):
                    for rank, (i, r) in enumerate(repos, 1))
     return f'''<p class="say">Your most played projects</p>
 <ol class="ranks">{rows}</ol>
-<p class="fine push">Ranked by commits you authored.</p>''', None
+<p class="fine push">By your commits.</p>''', None
 
 
 def band_stack(K: Claims, pal: dict, rows: list[tuple[str, str, str, float]]) -> str:
@@ -242,7 +240,7 @@ def card_genres(K: Claims, pal: dict):
     stack = band_stack(K, pal, [(f"git.totals.areas.{i}.area", "text", f"git.totals.areas.{i}.share", a["share"])
                                 for i, a in enumerate(areas)])
     return f'''<div class="bands-head"><p class="say">Your top genres</p>
-<p class="fine" style="margin-top:2cqw">Share of your commits, by the kind of file each one mostly touched.</p></div>
+<p class="fine" style="margin-top:2cqw">Share of your commits, by what each one mostly changed.</p></div>
 {stack}''', None
 
 
@@ -253,7 +251,7 @@ def card_models(K: Claims, pal: dict):
     stack = band_stack(K, pal, [(f"claude.models.{i}.model", "model", f"claude.models.{i}.share", m["share"])
                                 for i, m in enumerate(models)])
     return f'''<div class="bands-head"><p class="say">Your year by model</p>
-<p class="fine" style="margin-top:2cqw">Share of Claude's replies to you, by the model that wrote them.</p></div>
+<p class="fine" style="margin-top:2cqw">Share of Claude's replies, by model.</p></div>
 {stack}''', None
 
 
@@ -268,16 +266,13 @@ def card_clock(K: Claims):
     most = max(by_wd.values(), default=0) or 1
     bars = "".join(f'<div class="{"peak" if d == peak else ""}"><i style="--v:{by_wd.get(d, 0) / most:.3f}"></i>'
                    f'<span>{d[0]}</span></div>' for d in WEEKDAYS)
-    hours = ", ".join(f'{p["key"]} is {K.show(f"{base}.parts.{i}.start", "hour12")} to '
-                      f'{K.show(f"{base}.parts.{i}.end", "hour12")}'
-                      for i, p in enumerate(K.get(base + ".parts")))
     return f'''<p class="say">Your clock says</p>
 <h2 class="display pop" style="--size:{size_for("x" * max((len(w) for w in label.split()), default=1), 27, 150)};margin-top:4cqw">{"<br>".join(e(w) for w in label.split())}</h2>
 <div class="months week" aria-hidden="true">{bars}</div>
-<p class="say" style="margin-top:5cqw;font-size:5.4cqw"><span class="pop">{K.show(base + ".weekend_share", "pct")}</span> of your commits landed on a weekend.
-Your busiest weekday was {e(K.show(base + ".top_weekday.day", "text"))}.</p>
-<p class="fine" style="margin-top:4cqw">{K.show(top + ".share", "pct")} of your commits fall in the {e(K.get(top + ".key"))} hours:
-more per hour than any other part of the day. Here {e(hours)}.</p>''', None
+<p class="say" style="margin-top:5cqw;font-size:5.4cqw"><span class="pop">{K.show(base + ".weekend_share", "pct")}</span> on weekends.
+Busiest day: {e(K.show(base + ".top_weekday.day", "text"))}.</p>
+<p class="fine" style="margin-top:4cqw">{K.show(top + ".share", "pct")} of your commits land from
+{K.show(top + ".start", "hour12")} to {K.show(top + ".end", "hour12")}, the most per hour of any part of the day.</p>''', None
 
 
 def card_streak(K: Claims):
@@ -293,8 +288,8 @@ def card_streak(K: Claims):
         length = K.show("claude.longest_sitting.active_minutes", "duration")
         sitting = (f'<p class="say" style="margin-top:12cqw;font-size:5.4cqw">Longest Claude Code sitting</p>'
                    f'<h2 class="display pop" style="--size:{size_for(length, 22, 110)};margin-top:3cqw">{length}</h2>')
-        note = (f' A sitting is the active time in one session; pauses over '
-                f'{K.show("claude.longest_sitting.gap_minutes")} min are not counted.')
+        note = (f' Sitting: active time in one session; pauses over '
+                f'{K.show("claude.longest_sitting.gap_minutes")} min don&rsquo;t count.')
     return f'''<p class="say">Your longest run</p>
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
 <p class="say">{plural(days, "day")} in a row with a commit.</p>
@@ -312,11 +307,10 @@ def card_instruments(K: Claims):
 <span class="rank-count">{K.show(f"claude.top_tools.{i}.uses")}</span>
 <span class="rank-bar" style="--share:{t["uses"] / top:.3f}"></span></li>'''
                    for rank, (i, t) in enumerate(enumerate(tools), 1))
-    grouped = " MCP tools are added up per server." if any(t.get("mcp") for t in tools) else ""
+    grouped = " MCP tools grouped by server." if any(t.get("mcp") for t in tools) else ""
     return f'''<p class="say">Your top instruments</p>
 <ol class="ranks">{rows}</ol>
-<p class="fine push">The tools Claude Code reached for most in your sessions, by number of calls.{grouped}
-Tool names only; what went into them was never read.</p>''', None
+<p class="fine push">Claude Code&rsquo;s most-called tools.{grouped} Names only, never what went in.</p>''', None
 
 
 def card_tokens(K: Claims):
@@ -331,8 +325,8 @@ def card_tokens(K: Claims):
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
 <p class="say">{what}.</p>
 <p class="fine push">{K.show("claude.tokens.output_tokens", "compact")} output tokens, at about
-{K.show("claude.tokens_human.tokens_per_novel")} tokens to a novel and {K.show("claude.tokens_human.tokens_per_page")} to a page.
-A rough guide to scale, not a word count.</p>''', None
+{K.show("claude.tokens_human.tokens_per_novel")} per novel and {K.show("claude.tokens_human.tokens_per_page")} per page.
+A sense of scale, not a word count.</p>''', None
 
 
 def card_unreleased(K: Claims):
@@ -352,8 +346,8 @@ def card_unreleased(K: Claims):
                     f'<span>{plural(K.get(f"{base}.{k}"), one, many)}</span></div>' for k, one, many in kinds)
     return f'''<p class="say">Still in the vault</p>
 <div class="stats single">{cells}</div>
-<p class="fine push">Work that has not gone out yet, as your {K.show(base + ".repos")}
-{plural(K.get(base + ".repos"), "repo")} stood when this was made. Counts only.</p>''', None
+<p class="fine push">Not shipped yet, across your {K.show(base + ".repos")}
+{plural(K.get(base + ".repos"), "repo")} as of today. Counts only.</p>''', None
 
 
 def card_setup(K: Claims):
@@ -375,8 +369,8 @@ def card_setup(K: Claims):
     return f'''<p class="say">Your rig</p>
 <div class="stats single">{cells}</div>
 {journey}
-<p class="fine push">What you have set up for Claude Code{", and the versions you ran first and last" if versions and not same else ""}.
-Counted from folder names; nothing is listed by name.</p>''', None
+<p class="fine push">Your Claude Code setup{", first and last version" if versions and not same else ""}.
+Counted, never named.</p>''', None
 
 
 def card_busiest_month(K: Claims):
@@ -395,9 +389,8 @@ def card_busiest_month(K: Claims):
 <h2 class="display pop" style="--size:{size_for(month, 30, 150)};margin-top:3cqw">{e(month)}</h2>
 <p class="say" style="margin-top:3cqw">{K.show("git.totals.busiest_month.commits")} {plural(top, "commit")}.</p>
 <div class="months" aria-hidden="true">{bars}</div>
-<p class="fine push">Busiest single day: {K.show("git.totals.busiest_day.date", "date_short")},
-with {K.show("git.totals.busiest_day.commits")} {plural(K.get("git.totals.busiest_day.commits"), "commit")}.
-Longest streak: {K.show("git.totals.longest_streak_days")} {plural(K.get("git.totals.longest_streak_days"), "day")} in a row.</p>''', None
+<p class="fine push">Busiest day: {K.show("git.totals.busiest_day.date", "date_short")},
+{K.show("git.totals.busiest_day.commits")} {plural(K.get("git.totals.busiest_day.commits"), "commit")}.</p>''', None
 
 
 def _mon(ym: str) -> str:
@@ -413,7 +406,7 @@ def card_glow_up(K: Claims):
 <p class="fine" style="margin-top:2cqw">{e(K.show("glow_up.label", "text", "answers", default=""))}</p>
 <div class="shift"><span class="display from">{e(K.show("glow_up.before", "text", "answers"))}</span>
 <span class="display to" style="font-size:{size_for(after, 24, 130)}cqw">{e(after)}</span></div>
-<p class="fine push">In your own words, not measured from git.</p>''', None
+<p class="fine push">Your words, not git&rsquo;s.</p>''', None
 
 
 def card_quality(K: Claims):
@@ -426,7 +419,7 @@ def card_quality(K: Claims):
 <div class="hundred" aria-hidden="true">{dots}</div>
 <p class="say" style="margin-top:6cqw"><span class="pop">{K.show("git.totals.test_commit_share", "pct")}</span> of your commits touched tests.</p>
 <p class="fine push">{n} {plural(K.get("git.totals.commits_touching_tests"), "commit")} changed a test file.
-Each block is one percent of your commits this year.</p>''', None
+Each block is one percent.</p>''', None
 
 
 def card_claude(K: Claims):
@@ -443,12 +436,12 @@ def card_claude(K: Claims):
     if K.get("claude.peak_hour") is not None:
         lines.append(f'Busiest around {K.show("claude.peak_hour", "hour12")}.')
     if K.has("claude.tokens.output_tokens"):
-        lines.append(f'{K.show("claude.tokens.output_tokens", "compact")} tokens written back to you.')
+        lines.append(f'{K.show("claude.tokens.output_tokens", "compact")} tokens written to you.')
     return f'''<p class="say">You and Claude</p>
 <p class="mega" style="--size:{size_for(n)}">{n}</p>
 <p class="say">Claude Code {plural(K.get("claude.sessions"), "session")}
 on {K.show("claude.active_days")} {plural(K.get("claude.active_days"), "day")}.</p>
-<p class="fine push">{"<br>".join(lines)}<br>Counted from session metadata only. No conversation text was read.</p>''', None
+<p class="fine push">{"<br>".join(lines)}<br>From session metadata. No conversation text was read.</p>''', None
 
 
 def card_collaborator(K: Claims):
@@ -468,8 +461,8 @@ def card_collaborator(K: Claims):
     return f'''<p class="say">Your top collaborator</p>
 <h2 class="display pop" style="--size:{size_for("x" * longest, 30, 150)};margin-top:5cqw">{"<br>".join(e(w) for w in name.split())}</h2>
 {also}
-<p class="fine push">{K.show("git.top_collaborators.0.commits")} {plural(c, "commit")} in the repos you worked in,
-including any you co-authored. Their work is counted separately from yours.</p>''', None
+<p class="fine push">{K.show("git.top_collaborators.0.commits")} {plural(c, "commit")} in your repos,
+co-authored ones included. Counted apart from yours.</p>''', None
 
 
 def card_biggest_hit(K: Claims):
@@ -590,10 +583,16 @@ def card_persona(K: Claims):
     ]
     if not K.get("claude.disabled") and K.get("persona.claude_share") is not None:
         bars.append(_bar("Claude", K.show("persona.claude_share", "pct"), p["claude_share"], "co-wrote"))
-    why = CAT_LINE if p["animal"] == personamod.CAT[0] else _style_line(s)
+    if p["animal"] == personamod.CAT[0]:
+        why = e(CAT_LINE)
+    elif p["animal"] == personamod.HATCHLING[0]:
+        days = K.get("git.totals.active_days")
+        why = f'Just hatched: {K.show("git.totals.active_days")} active {plural(days, "day")}.'
+    else:
+        why = e(_style_line(s))
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[p["part"]])}</span><span>{K.show("window.end", "year")}</span></p>
 {_title(p["word"], p["noun"], 10.7, 149)}
-<p class="holo-why">{e(why)}</p>
+<p class="holo-why">{why}</p>
 <div class="holo-art">{_figure(p)}</div>
 {day_strip(K)}
 <div class="holo-bars">{"".join(bars)}</div>'''
@@ -659,7 +658,7 @@ def card_summary(K: Claims):
     return f'''<p class="say">{title}</p>
 <div class="stats{" compact" if quote else ""}">{top}{grid}</div>
 {quote}
-<p class="fine push">{window_label(K)}. Your commits only.{" The quote is a principle you gave." if quote else ""}</p>''', None
+<p class="fine push">{window_label(K)}. Your commits only.</p>''', None
 
 
 CARDS = {

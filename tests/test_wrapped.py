@@ -159,6 +159,15 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("Brings Tests to your Python", card)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
+    def test_hatchling_says_it_is_new(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"].update(animal="hatchling", word="Fresh")
+        facts["git"]["totals"]["active_days"] = 7
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        self.assertIn("Just hatched: 7 active days.", self.card(page, "persona"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
     def test_cat_says_it_cannot_be_sorted(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)
