@@ -11,7 +11,6 @@ Exit code 0 = all good, 1 = problems found.
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import re
 import sys
@@ -19,13 +18,20 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from claims import FORMATTERS, MISSING, resolve  # noqa: E402
+from claims import FORMATTERS, MISSING, allowed_default, resolve  # noqa: E402
 
 NUM_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
+ORDINAL_RE = re.compile(r"\d{1,2}[ap]?")   # a rank, a track number or an hour tick ("12a"), nothing bigger
+
+
 class _Cards(HTMLParser):
-    """Collect visible text per <section data-card=...>, and the claims JSON."""
+    """Collect visible text per <section data-card=...>, and the claims JSON.
+
+    A <span data-ordinal> holds a position (rank 1, track 7, the 6a tick), not a fact, so its number needs no claim;
+    but only a short plain position counts. Anything else in it is checked like the rest of the card.
+    """
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -35,38 +41,60 @@ class _Cards(HTMLParser):
         self._depth = 0
         self._in_claims = False
         self._skip = 0
-        self._ordinal = None  # tag name of a rank/track number being skipped
+        self._ordinal = 0          # span depth inside a data-ordinal span; 0 when outside one
+        self._ordinal_text: list[str] = []
+
+    def _end_ordinal(self):
+        text = "".join(self._ordinal_text).strip()
+        if text and not ORDINAL_RE.fullmatch(text) and self._card:
+            self.cards[self._card].append(" " + text + " ")    # not a plain position: check it as card text
+        self._ordinal, self._ordinal_text = 0, []
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if "data-ordinal" in a:
-            self._ordinal = tag
+        if tag == "span" and self._ordinal:
+            self._ordinal += 1
+        elif tag == "span" and "data-ordinal" in a and self._card:
+            self._ordinal, self._ordinal_text = 1, []
         if tag == "script":
             self._in_claims = a.get("id") == "wrapped-claims"
             self._skip += 1
         elif tag == "style":
             self._skip += 1
         elif tag == "section" and "data-card" in a:
+            if self._ordinal:
+                self._end_ordinal()
             self._card, self._depth = a["data-card"], 1
             self.cards[self._card] = []
         elif self._card and tag == "section":
             self._depth += 1
 
     def handle_endtag(self, tag):
-        if tag == self._ordinal:
-            self._ordinal = None
+        if tag == "span" and self._ordinal:
+            self._ordinal -= 1
+            if not self._ordinal:
+                self._end_ordinal()
         if tag in ("script", "style"):
             self._skip -= 1
             self._in_claims = False
         elif tag == "section" and self._card:
             self._depth -= 1
             if self._depth == 0:
+                if self._ordinal:            # an ordinal left open never hides the rest of the page
+                    self._end_ordinal()
                 self._card = None
+
+    def close(self):
+        super().close()
+        if self._ordinal:
+            self._end_ordinal()
 
     def handle_data(self, data):
         if self._in_claims:
             self.claims_json += data
-        elif self._card and not self._skip and not self._ordinal:
+        elif self._card and not self._skip and self._ordinal:
+            self._ordinal_text.append(data)
+        elif self._card and not self._skip:
             self.cards[self._card].append(data)
 
 
@@ -77,6 +105,7 @@ def numbers(text: str) -> list[str]:
 def verify(page: str, facts: dict, answers: dict) -> dict:
     p = _Cards()
     p.feed(page)
+    p.close()
     problems: list[str] = []
     if not p.claims_json.strip():
         return {"ok": False, "claims": 0, "cards": len(p.cards), "problems": ["page has no embedded claims"]}
@@ -84,16 +113,33 @@ def verify(page: str, facts: dict, answers: dict) -> dict:
     data = {"facts": facts, "answers": answers}
 
     covered: dict[str, set[str]] = {}
-    for c in claims:
-        value = resolve(data[c["source"]], c["path"], c.get("default", MISSING) if "default" in c else None)
+    for c in claims if isinstance(claims, list) else [claims]:
+        if not (isinstance(c, dict) and c.get("source") in data and c.get("fmt") in FORMATTERS
+                and all(isinstance(c.get(k), str) for k in ("card", "path", "shown"))):
+            problems.append(f"a claim the builder could not have written: {json.dumps(c)}")
+            continue
+        default = None                       # resolve() gives None for a missing path
+        if "default" in c:
+            # the default is the builder's (claims.DEFAULTS), never the page's: a page cannot back its own number
+            default = allowed_default(c["source"], c["path"])
+            if default is MISSING or type(default) is not type(c["default"]) or default != c["default"]:
+                problems.append(f'[{c["card"]}] {c["source"]}:{c["path"]} carries a default ({c["default"]!r}) '
+                                f'the builder never uses there')
+                continue
+        value = resolve(data[c["source"]], c["path"], default)
         if value is None:
             problems.append(f'[{c["card"]}] {c["source"]}:{c["path"]} is missing, but the page shows "{c["shown"]}"')
             continue
-        now = FORMATTERS[c["fmt"]](value)
+        try:
+            now = FORMATTERS[c["fmt"]](value)
+        except (TypeError, ValueError, KeyError, IndexError) as exc:
+            problems.append(f'[{c["card"]}] {c["source"]}:{c["path"]} cannot be shown as {c["fmt"]}: {exc}')
+            continue
         if now != c["shown"]:
             problems.append(f'[{c["card"]}] {c["source"]}:{c["path"]} is now "{now}", but the page shows "{c["shown"]}"')
         covered.setdefault(c["card"], set()).update(numbers(c["shown"]))
-        text = " ".join(html.unescape(" ".join(p.cards.get(c["card"], []))).split())
+        # the parser has already decoded entities once; decoding again would turn "Data&registry" into "Data®istry"
+        text = " ".join(" ".join(p.cards.get(c["card"], [])).split())
         if c["shown"] and " ".join(c["shown"].split()) not in text:
             problems.append(f'[{c["card"]}] claimed "{c["shown"]}" ({c["path"]}) is not on the card')
 

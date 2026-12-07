@@ -83,6 +83,114 @@ class TestBrowserDiscovery(unittest.TestCase):
                          "/usr/bin/chrome-beta")
 
 
+class TestHeadlessBrowser(unittest.TestCase):
+    def flags_as(self, euid):
+        from unittest import mock
+        if euid is None:
+            with mock.patch.object(browser, "os", mock.Mock(spec=[])):
+                return browser.headless_flags("/tmp/profile")
+        with mock.patch.object(browser.os, "geteuid", create=True, return_value=euid):
+            return browser.headless_flags("/tmp/profile")
+
+    def test_never_asks_the_keyring_and_unsandboxes_only_for_root(self):
+        for euid in (None, 1000, 0):
+            flags = self.flags_as(euid)
+            self.assertIn("--use-mock-keychain", flags)
+            self.assertIn("--password-store=basic", flags)
+            self.assertIn("--user-data-dir=/tmp/profile", flags)
+            self.assertEqual("--no-sandbox" in flags, euid == 0, euid)
+
+    def test_the_command_carries_the_flags(self):
+        from unittest import mock
+        with mock.patch.object(browser.subprocess, "run") as run:
+            browser._headless("chrome", ["file:///x.html"], 5)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[0], "chrome")
+        self.assertIn("--use-mock-keychain", cmd)
+        self.assertEqual(cmd[-1], "file:///x.html")
+
+
+class TestLockedOutputs(OutputCase):
+    """An output open in another program (Windows) is a one-line message and a non-zero exit, not a traceback."""
+
+    def run_quiet(self, fn, *args):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = fn(*args)
+        return code, buf.getvalue()
+
+    def copy_out(self, name):
+        out = self.tmp / name
+        out.mkdir()
+        for f in ("wrapped.toml", "facts.json", "answers.json", "wrapped.html"):
+            shutil.copy(self.out / f, out / f)
+        return out
+
+    def test_print_pdf_and_screenshot_raise_output_locked(self):
+        from unittest import mock
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(browser.OutputLocked) as ctx:
+                browser.print_pdf("chrome", self.tmp / "x.html", self.tmp / "review.pdf")
+            self.assertIn("close review.pdf", str(ctx.exception))
+            with self.assertRaises(browser.OutputLocked):
+                browser.screenshot("chrome", "file:///x", self.tmp / "01-intro.png", 10, 10)
+
+    def test_review_pdf_open_elsewhere(self):
+        import build_review
+        from unittest import mock
+        out = self.copy_out("review-locked")
+        (out / "review.md").write_text(REVIEW_MD, encoding="utf-8")
+        with mock.patch.object(build_review.browsermod, "find_browser", return_value="chrome"), \
+                mock.patch.object(build_review.browsermod, "print_pdf",
+                                  side_effect=browser.OutputLocked(out / "review.pdf")):
+            code, text = self.run_quiet(build_review.main, ["--out-dir", str(out)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("pdf:      close review.pdf and rerun", text)
+
+    def test_card_image_open_elsewhere(self):
+        import export_cards
+        from unittest import mock
+        out = self.copy_out("cards-locked")
+        with mock.patch.object(export_cards.browsermod, "find_browser", return_value="chrome"), \
+                mock.patch.object(export_cards.browsermod, "screenshot",
+                                  side_effect=browser.OutputLocked(out / "cards" / "01-intro.png")):
+            code, text = self.run_quiet(export_cards.main, ["--out-dir", str(out)])
+        self.assertEqual(code, 1)
+        self.assertEqual(text.strip(), "cards:    close 01-intro.png and rerun (it is open in another program, "
+                                       "so it can't be replaced)")
+
+    def test_video_open_elsewhere(self):
+        import build_video
+        from unittest import mock
+        part, mp4 = self.tmp / "wrapped.mp4.part", self.tmp / "wrapped.mp4"
+        part.write_bytes(b"frames")
+        with mock.patch.object(build_video.os, "replace", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(build_video.RenderError) as ctx:
+                build_video.publish(part, mp4)
+        self.assertTrue(str(ctx.exception).startswith("close wrapped.mp4 and rerun"))
+        self.assertFalse(part.exists())
+
+    def test_short_png_is_a_failed_image_not_a_crash(self):
+        import export_cards
+        from unittest import mock
+        stub = self.tmp / "stub.png"
+        stub.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00")
+        with self.assertRaises(ValueError):
+            browser.png_size(stub)
+
+        def fake_shot(_browser, _url, png, *_a, **_k):
+            Path(png).write_bytes(b"\x89PNG\r\n\x1a\n\x00")
+            return True
+
+        with mock.patch.object(export_cards.browsermod, "screenshot", side_effect=fake_shot):
+            made = export_cards.export(self.out / "wrapped.html", self.tmp / "short-cards", "chrome",
+                                       keys=["intro", "total"])
+        self.assertEqual(made, [])
+
+
 class TestCardImages(OutputCase):
     def test_cards_are_exported_at_story_size(self):
         import export_cards
@@ -99,6 +207,21 @@ class TestCardImages(OutputCase):
         keys = export_cards.card_keys(self.page)
         self.assertEqual(len(keys), 20)
         self.assertEqual(keys[:2], ["intro", "total"])
+
+    def test_deck_script_keys_motion_and_empty_deck(self):
+        script = self.page.split("<script>")[-1]
+        # Space on a focused button presses it, and a focused field keeps its keys: the deck stands aside first
+        self.assertIn('e.target.closest("button, a, input, textarea, select")', script)
+        keydown = script[script.index('addEventListener("keydown"'):]
+        self.assertLess(keydown.index("closest("), keydown.index("preventDefault"))
+        self.assertIn('e.key === " "', keydown[:keydown.index("preventDefault")])
+        # no smooth scrolling for people who ask for less motion
+        self.assertIn('matchMedia("(prefers-reduced-motion: reduce)")', script)
+        self.assertNotRegex(script, r'behavior:\s*instant \? "instant" : "smooth"')
+        self.assertIn("calm.matches", script)
+        # a page with no cards stops before it reads cards[0]
+        self.assertIn("if (!cards.length)", script)
+        self.assertLess(script.index("if (!cards.length)"), script.index("const setActive"))
 
     def test_film_mode_is_in_the_page(self):
         for needle in ("__film", "__filmReady", ".film .card"):
@@ -151,6 +274,45 @@ class TestReview(OutputCase):
         self.assertNotIn('href="javascript', h)
         self.assertIn("&lt;script&gt;", h)
 
+    def test_ordered_lists_keep_their_numbers(self):
+        h = self.br.md_to_html("3. third\n4. fourth\n")
+        self.assertIn('<ol start="3"><li>third</li><li>fourth</li></ol>', h)
+        h = self.br.md_to_html("1. one\n\n2. two\n\n3. three\n\nAfter.")
+        self.assertIn("<ol><li>one</li><li>two</li><li>three</li></ol>", h)
+        self.assertIn("<p>After.</p>", h)
+        h = self.br.md_to_html("5. five\n\n   more of five\n\n6. six\n   - nested\n\n7. seven")
+        self.assertEqual(h.count("<ol"), 1, h)
+        self.assertIn('<ol start="5"><li>five more of five</li><li>six<ul><li>nested</li></ul></li><li>seven</li></ol>',
+                      h)
+        h = self.br.md_to_html("1. one\n\n- bullet\n")              # a different kind of list is a new list
+        self.assertIn("<ol><li>one</li></ol>", h)
+        self.assertIn("<ul><li>bullet</li></ul>", h)
+        self.assertNotIn("start=", self.br.md_to_html("1. one\n2. two"))
+
+    def test_headings_keep_a_trailing_hash_that_is_part_of_a_word(self):
+        h = self.br.md_to_html("## Learned C#\n\n### F# and C# ##\n\n## Closed ##\n\n# Title #")
+        for needle in ("<h2>Learned C#</h2>", "<h3>F# and C#</h3>", "<h2>Closed</h2>", "<h1>Title</h1>"):
+            self.assertIn(needle, h)
+
+    def test_fenced_code_is_code(self):
+        h = self.br.md_to_html("Before.\n```sql\n## not a heading\n- not a list\n<b>x</b> & **y**\n\n1. no\n```\n"
+                               "After.\n\n~~~\nplain\n~~~")
+        self.assertIn('<pre><code>## not a heading\n- not a list\n&lt;b&gt;x&lt;/b&gt; &amp; **y**\n\n1. no'
+                      '</code></pre>', h)
+        self.assertIn("<pre><code>plain</code></pre>", h)
+        for bad in ("<h2>", "<ul>", "<ol>", "<b>", "<strong>"):
+            self.assertNotIn(bad, h)
+        self.assertIn("<p>Before.</p>", h)
+        self.assertIn("<p>After.</p>", h)
+        self.assertIn("<pre><code>left open</code></pre>", self.br.md_to_html("```\nleft open"))
+
+    def test_protocol_relative_links_are_text(self):
+        for url in ("//evil.example/x", "/\\evil.example/x", "\\\\evil.example\\x"):
+            h = self.br.md_to_html(f"[x]({url})")
+            self.assertNotIn("<a ", h, url)
+        for url in ("/docs/a", "./a", "../a", "notes/a.md", "#top", "https://example.com/a"):
+            self.assertIn(f'<a href="{url}">', self.br.md_to_html(f"[x]({url})"), url)
+
     def test_snake_case_and_stars_survive(self):
         h = self.br.md_to_html("the load_ridership_data job, 2 * 3 * 4, and a_b_c")
         self.assertNotIn("<em>", h)
@@ -180,6 +342,17 @@ class TestReview(OutputCase):
         self.assertNotIn("transit-pipeline", page)
         self.assertNotIn("Claude Code sessions", page)
         self.assertTrue(verify.verify(page, facts, {})["ok"])
+
+    def test_brand_font_cannot_break_out_of_the_style(self):
+        import copy
+        cfg = copy.deepcopy(self.cfg)
+        cfg["brand"]["font"] = 'Evil"}</style><script>alert(1)</script>{'
+        page = self.br.build(cfg, self.facts, self.answers, "## Year in Summary\n")
+        style = page.split("<style>")[1].split("</style>")[0]
+        self.assertNotIn("<", style)
+        self.assertNotIn("<script>alert", page)
+        self.assertIn('font: 9pt "Evilstylescriptalert1script", system-ui', style)
+        self.assertTrue(verify.verify(page, self.facts, self.answers)["ok"])
 
     def test_unconfirmed_numbers(self):
         got = self.br.unconfirmed_numbers(REVIEW_MD, self.facts, self.answers)

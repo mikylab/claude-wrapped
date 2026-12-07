@@ -23,18 +23,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser as browsermod  # noqa: E402
 import config as cfgmod  # noqa: E402
 import verify  # noqa: E402
-from build_wrapped import BODY_STACK, DISPLAY_STACK, palette, plural, window_label  # noqa: E402
+from build_wrapped import BODY_STACK, DISPLAY_STACK, css_fonts, palette, plural, window_label  # noqa: E402
 from claims import Claims  # noqa: E402
 
 e = html.escape
 PAPER = {"Letter": ("Letter", "11in"), "A4": ("A4", "297mm")}
-SAFE_LINK = re.compile(r"^(https?://|mailto:|#|\.{0,2}/|[\w.-]+(/|$))", re.I)
+# "//host" and anything with a backslash ("/\host") would leave the document for another host, so they stay text
+SAFE_LINK = re.compile(r"^(?!.*\\)(?!//)(https?://|mailto:|#|\.{0,2}/|[\w.-]+(/|$))", re.I)
 
 # ---------- Markdown: the subset a review uses. Everything is escaped; raw HTML comes out as text. ----------
 
 RULE_RE = re.compile(r"^ {0,3}([-*_])( *\1){2,} *$")
-HEAD_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+HEAD_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")   # closing #s only after a space: "C#" keeps its #
 ITEM_RE = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$")
 
 
@@ -87,10 +89,11 @@ def _table(rows: list[str]) -> str:
             f"<tbody>{''.join(row(r, 'td') for r in body)}</tbody></table>")
 
 
-def _list(items: list[tuple[int, bool, str]]) -> str:
-    """items: (indent, ordered, text). Deeper indents nest inside the item before them."""
+def _list(items: list[tuple[int, bool, str, int]]) -> str:
+    """items: (indent, ordered, text, number). Deeper indents nest inside the item before them. An ordered list
+    starts at its first item's number."""
     out, i = [], 0
-    base, ordered = items[0][0], items[0][1]
+    base, ordered, start = items[0][0], items[0][1], items[0][3]
     while i < len(items):
         text = inline(items[i][2])
         j = i + 1
@@ -99,8 +102,20 @@ def _list(items: list[tuple[int, bool, str]]) -> str:
         nested = _list(items[i + 1:j]) if j > i + 1 else ""
         out.append(f"<li>{text}{nested}</li>")
         i = j
-    tag = "ol" if ordered else "ul"
-    return f"<{tag}>{''.join(out)}</{tag}>"
+    if not ordered:
+        return f"<ul>{''.join(out)}</ul>"
+    attr = f' start="{start}"' if start != 1 else ""
+    return f"<ol{attr}>{''.join(out)}</ol>"
+
+
+def _item(m: re.Match) -> tuple[int, bool, str, int]:
+    marker = m.group(2)
+    ordered = marker[0].isdigit()
+    return len(m.group(1)), ordered, m.group(3), int(marker[:-1]) if ordered else 1
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
 
 
 def md_to_html(text: str) -> str:
@@ -111,6 +126,15 @@ def md_to_html(text: str) -> str:
         line = lines[i]
         if not line.strip():
             i += 1
+        elif fence := FENCE_RE.match(line):
+            # fenced code: shown exactly as written, escaped; it closes on a fence of the same kind, at least as long
+            mark, code = fence.group(1), []
+            i += 1
+            while i < len(lines) and not re.match(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}\s*$", lines[i]):
+                code.append(lines[i])
+                i += 1
+            i += 1                                                  # the closing fence (or the end of the file)
+            out.append(f"<pre><code>{e(chr(10).join(code), quote=False)}</code></pre>")
         elif RULE_RE.match(line):
             out.append("<hr>")
             i += 1
@@ -131,24 +155,47 @@ def md_to_html(text: str) -> str:
                 rows.append(lines[i])
                 i += 1
             out.append(_table(rows))
-        elif ITEM_RE.match(line):
-            items: list[tuple[int, bool, str]] = []
+        elif m := ITEM_RE.match(line):
+            first, kind = _indent(line), _item(m)[1]
+
+            def same_list(item_line: str) -> bool:
+                """An item at the top level of a different kind (bullets after numbers) starts a new list."""
+                n = ITEM_RE.match(item_line)
+                return _indent(item_line) > first or _item(n)[1] == kind
+
+            items: list[tuple[int, bool, str, int]] = []
             while i < len(lines):
-                m = ITEM_RE.match(lines[i])
-                if m:
-                    items.append((len(m.group(1)), m.group(2)[0].isdigit(), m.group(3)))
-                elif lines[i].strip() and lines[i].startswith(" ") and items:    # a wrapped line of the last item
-                    items[-1] = (*items[-1][:2], items[-1][2] + " " + lines[i].strip())
+                cur = lines[i]
+                m = ITEM_RE.match(cur)
+                if m and not FENCE_RE.match(cur):
+                    if items and not same_list(cur):
+                        break
+                    items.append(_item(m))
+                    i += 1
+                elif cur.strip() and cur.startswith(" ") and not FENCE_RE.match(cur):  # a wrapped line of the last item
+                    items[-1] = (*items[-1][:2], items[-1][2] + " " + cur.strip(), items[-1][3])
+                    i += 1
+                elif not cur.strip():
+                    # a blank line ends the list unless the list goes on after it: another item of it, or a line
+                    # indented under the last item
+                    j = i
+                    while j < len(lines) and not lines[j].strip():
+                        j += 1
+                    nxt = lines[j] if j < len(lines) else ""
+                    if nxt and not FENCE_RE.match(nxt) and (
+                            (ITEM_RE.match(nxt) and same_list(nxt))
+                            or (not ITEM_RE.match(nxt) and _indent(nxt) >= first + 2)):
+                        i = j
+                    else:
+                        break
                 else:
                     break
-                i += 1
-            first = items[0][0]
-            out.append(_list([(max(ind, first), o, t) for ind, o, t in items]))
+            out.append(_list([(max(ind, first), o, t, n) for ind, o, t, n in items]))
         else:
             para = []
             while i < len(lines) and lines[i].strip() and not (
                     RULE_RE.match(lines[i]) or HEAD_RE.match(lines[i]) or ITEM_RE.match(lines[i])
-                    or lines[i].lstrip().startswith(">")):
+                    or FENCE_RE.match(lines[i]) or lines[i].lstrip().startswith(">")):
                 para.append(lines[i].strip())
                 i += 1
             out.append(f"<p>{inline(' '.join(para))}</p>")
@@ -276,6 +323,9 @@ ul, ol { margin: 0 0 3mm; padding-left: 6mm; }
 li { margin-bottom: 1mm; }
 code { font: 9.5pt ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; background: #f1efec; padding: 0 1mm;
   border-radius: 1mm; }
+pre { margin: 0 0 3mm; padding: 2mm 3mm; background: #f1efec; border-radius: 1mm; white-space: pre-wrap;
+  overflow-wrap: anywhere; break-inside: avoid; }
+pre code { padding: 0; background: none; }
 a { color: inherit; text-decoration-color: %(primary)s; }
 blockquote { margin: 0 0 3mm; padding: 1mm 0 1mm 4mm; border-left: 1.2mm solid %(primary)s; color: #3a3a3a; }
 blockquote p:last-child { margin-bottom: 0; }
@@ -303,8 +353,9 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     b = pal["base"]
     ink = pal["fields"]["ink"]
     paper, height = PAPER[cfg["review"]["paper"]]
-    name = facts.get("person", {}).get("name") or ""
-    role = ", ".join(x for x in (facts.get("person", {}).get("role"), facts.get("person", {}).get("team")) if x)
+    person = facts.get("person", {})
+    name = str(person.get("name") or "").strip()
+    role = ", ".join(str(x).strip() for x in (person.get("role"), person.get("team")) if x and str(x).strip())
     when = window_label(K)
     K.items.clear()
     numbers = numbers_section(K)
@@ -312,7 +363,8 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     from build_wrapped import contrast
     heading = b["primary"] if contrast("#FFFFFF", b["primary"]) >= 4.5 else \
         b["accent"] if contrast("#FFFFFF", b["accent"]) >= 4.5 else b["ink"]
-    css = CSS % {"paper": paper, "height": height, "body": f'{json.dumps(cfg["brand"]["font"])}, {BODY_STACK}',
+    font = css_fonts(cfg["brand"]["font"])     # sanitised: a font name cannot close the rule or the <style>
+    css = CSS % {"paper": paper, "height": height, "body": f'{font + ", " if font else ""}{BODY_STACK}',
                  "display": DISPLAY_STACK, "ink": ink["bg"], "paper_colour": ink["fg"], "pop": ink["pop"],
                  "primary": b["primary"], "heading": heading}
     bands = "".join(f'<i style="background:{c};width:{w}%"></i>'
@@ -397,7 +449,12 @@ def main(argv=None) -> int:
         print(f"review:   {len(loose)} unconfirmed {plural(len(loose), 'number')} in your prose, in neither facts.json "
               f"nor answers.json: {', '.join(loose)}. Confirm each one, or mark it as unconfirmed.")
     found = browsermod.find_browser(cfg)
-    if found and browsermod.print_pdf(found, out / "review.html", out / "review.pdf"):
+    try:
+        printed = bool(found) and browsermod.print_pdf(found, out / "review.html", out / "review.pdf")
+    except browsermod.OutputLocked as exc:
+        print(f"pdf:      {exc}")
+        return 1
+    if printed:
         print(f"pdf:      {(out / 'review.pdf').as_posix()}")
     elif found:
         print("pdf:      the browser could not print it. Open review.html and use Print, then Save as PDF.")

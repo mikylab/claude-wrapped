@@ -55,11 +55,36 @@ def find_browser(cfg: dict | None = None, env=None, platform: str | None = None,
     return None
 
 
+class OutputLocked(PermissionError):
+    """An earlier output file could not be replaced, usually because it is open in another program (Windows)."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        super().__init__(f"close {self.path.name} and rerun (it is open in another program, so it can't be replaced)")
+
+
+def remove_old(path) -> None:
+    """Delete an earlier output before writing it again; a locked file becomes OutputLocked, not a traceback."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except PermissionError:
+        raise OutputLocked(path) from None
+
+
+def headless_flags(profile: str) -> list[str]:
+    # a throwaway profile, so this never touches (or waits on) the person's own browser session; a mock keychain and
+    # a basic password store, so it never asks the OS keyring (a macOS prompt, a Linux keyring unlock) for anything
+    flags = ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+             "--disable-extensions", "--hide-scrollbars", "--use-mock-keychain", "--password-store=basic",
+             f"--user-data-dir={profile}"]
+    if hasattr(os, "geteuid") and os.geteuid() == 0:    # Chrome will not start sandboxed as root (containers)
+        flags.append("--no-sandbox")
+    return flags
+
+
 def _headless(browser: str, args: list[str], timeout: float) -> bool:
-    # a throwaway profile, so this never touches (or waits on) the person's own browser session
     with tempfile.TemporaryDirectory(prefix="wrapped-browser-", ignore_cleanup_errors=True) as profile:
-        cmd = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-               "--disable-extensions", "--hide-scrollbars", f"--user-data-dir={profile}", *args]
+        cmd = [browser, *headless_flags(profile), *args]
         try:
             # no pipes: a browser's child processes can hold a pipe open past the timeout and hang the wait (Windows)
             subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -76,7 +101,7 @@ def _made(path: Path) -> bool:
 def print_pdf(browser: str, html: Path, pdf: Path, timeout: float = 90) -> bool:
     """Print a local HTML file to PDF. Page size, margins and page numbers come from the file's own CSS."""
     pdf = Path(pdf).resolve()
-    pdf.unlink(missing_ok=True)
+    remove_old(pdf)
     ok = _headless(browser, ["--no-pdf-header-footer", f"--print-to-pdf={pdf}", Path(html).resolve().as_uri()],
                    timeout)
     return ok and _made(pdf)
@@ -85,7 +110,7 @@ def print_pdf(browser: str, html: Path, pdf: Path, timeout: float = 90) -> bool:
 def screenshot(browser: str, url: str, png: Path, width: int, height: int, timeout: float = 90,
                transparent: bool = False) -> bool:
     png = Path(png).resolve()
-    png.unlink(missing_ok=True)
+    remove_old(png)
     args = [f"--screenshot={png}", f"--window-size={width},{height}", "--force-device-scale-factor=1"]
     if transparent:
         args.append("--default-background-color=00000000")
@@ -94,8 +119,9 @@ def screenshot(browser: str, url: str, png: Path, width: int, height: int, timeo
 
 
 def png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG header. ValueError for anything that is not a whole PNG header."""
     with open(path, "rb") as fh:
         head = fh.read(24)
-    if head[:8] != b"\x89PNG\r\n\x1a\n":
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError(f"{path} is not a PNG")
     return struct.unpack(">II", head[16:24])

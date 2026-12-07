@@ -179,6 +179,152 @@ class WrappedCase(unittest.TestCase):
         result = verify.verify(tampered, facts, answers)
         self.assertFalse(result["ok"])
 
+    def cfg(self, **over):
+        over.setdefault("window", {"timezone": "UTC"})
+        return config.load(self.fx["config"], overrides=over, user_config=None)
+
+    def test_verify_decodes_entities_once(self):
+        _, _, facts, _ = self.make()
+        facts = copy.deepcopy(facts)
+        facts["git"]["repos"][0]["label"] = "Data&registry"
+        answers = copy.deepcopy(self.answers)
+        answers["biggest_hit"]["title"] = "a &lt; b & c"
+        answers["glow_up"]["label"] = "R&D time &amp; more"
+        page, _ = build_wrapped.build(self.cfg(), facts, answers)
+        self.assertIn("Data&amp;registry", page)
+        self.assertEqual(verify.verify(page, facts, answers)["problems"], [])
+
+    @staticmethod
+    def with_claims(page, edit):
+        import re
+        m = re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S)
+        claims = json.loads(m.group(1))
+        edit(claims)
+        return page[:m.start(1)] + json.dumps(claims).replace("<", "\\u003c") + page[m.end(1):]
+
+    def test_verify_allows_only_the_builders_defaults(self):
+        # the builder's own defaults still pass: an unlabelled glow-up, a hit with no detail, a month with no commits
+        _, _, facts, _ = self.make()
+        facts = copy.deepcopy(facts)
+        months = facts["git"]["totals"]["by_month"]
+        quiet = next(m for m, n in months.items() if n)
+        del months[quiet]
+        answers = copy.deepcopy(self.answers)
+        answers["glow_up"].pop("label", None)
+        answers["biggest_hit"].pop("detail", None)
+        page, _ = build_wrapped.build(self.cfg(), facts, answers)
+        self.assertTrue(any(c.get("default") == 0 for c in json.loads(
+            page.split('id="wrapped-claims">')[1].split("</script>")[0])))
+        self.assertEqual(verify.verify(page, facts, answers)["problems"], [])
+
+        # a made-up number "backed" by a claim whose value only comes from the page's own default
+        added = page.replace('<p class="say">You made</p>', '<p class="say">You made 999</p>', 1)
+        self.assertFalse(verify.verify(added, facts, answers)["ok"])
+        for path, default in (("git.totals.made_up", 999), ("git.totals.by_month.1999-01", 999),
+                              ("git.totals.made_up", 0)):
+            forged = self.with_claims(added, lambda cs: cs.append(
+                {"card": "total", "source": "facts", "path": path, "fmt": "int", "shown": f"{default:,}",
+                 "default": default}))
+            if default == 0:
+                forged = forged.replace("You made 999", "You made 0")
+            self.assertFalse(verify.verify(forged, facts, answers)["ok"], path)
+        # a default on a path that exists is ignored: the real value wins
+        forged = self.with_claims(page, lambda cs: [c.update(default=0) for c in cs if c["path"] == "git.totals.commits"])
+        self.assertFalse(verify.verify(forged, facts, answers)["ok"])
+
+    def test_ordinals_are_only_position_numbers(self):
+        page, _, facts, answers = self.make()
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+        made = '<p class="say">You made</p>'
+        rank = '<span class="rank-no" data-ordinal>1</span>'
+        for tampered in (
+                page.replace(made, '<p class="say">You made <span data-ordinal>1,200</span></p>', 1),
+                page.replace(made, '<p class="say">You made <b data-ordinal>1,200</b></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>2024</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>7 of 900</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal><span>3</span>40</span></p>', 1),
+                page.replace(made, '<p class="say">You made <span data-ordinal>3</p>', 1).replace(
+                    "Only commits you authored", "Only 4,000 commits you authored", 1),
+                page.replace(rank, rank + '<span data-ordinal>250</span>', 1)):
+            self.assertNotEqual(tampered, page)
+            self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
+
+    def build_quiet(self, cfg, facts, answers):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            page, report = build_wrapped.build(cfg, facts, answers)
+        return page, report, buf.getvalue()
+
+    def test_long_free_text_shrinks_and_warns(self):
+        import re
+        _, _, facts, _ = self.make()
+        answers = copy.deepcopy(self.answers)
+        page, report, out = self.build_quiet(self.cfg(), facts, answers)
+        self.assertEqual(out, "")
+        self.assertFalse(any(r.get("warnings") for r in report))
+
+        def size(card, pattern):
+            return float(re.search(pattern, self.card(page, card)).group(1))
+
+        hit_short = size("biggest_hit", r'class="say push" style="font-size:([\d.]+)cqw"')
+        quote_short = size("persona", r'class="quote" style="font-size:([\d.]+)cqw"')
+        answers["biggest_hit"]["detail"] = "Cut the nightly load from forty minutes to six, then kept going. " * 3
+        answers["principle"] = "Measure it twice, ship it once, and write down why you did it that way. " * 2
+        page, report, out = self.build_quiet(self.cfg(), facts, answers)
+        self.assertLess(size("biggest_hit", r'class="say push" style="font-size:([\d.]+)cqw"'), hit_short)
+        self.assertLess(size("persona", r'class="quote" style="font-size:([\d.]+)cqw"'), quote_short)
+        self.assertEqual(out, "")                    # shrunk to fit: no warning yet
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+        answers["biggest_hit"]["detail"] = "word " * 120
+        answers["principle"] = "rule " * 120
+        page, report, out = self.build_quiet(self.cfg(), facts, answers)
+        warned = {r["card"]: r["warnings"] for r in report if r.get("warnings")}
+        self.assertEqual(set(warned), {"biggest_hit", "persona"})
+        self.assertIn("biggest_hit.detail", warned["biggest_hit"][0])
+        self.assertIn("principle", warned["persona"][0])
+        self.assertEqual(len(out.strip().splitlines()), 2)
+        self.assertTrue(all(line.startswith("warning:") for line in out.strip().splitlines()))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_whitespace_only_text_is_missing(self):
+        _, _, facts, _ = self.make()
+        facts = copy.deepcopy(facts)
+        facts["person"]["name"] = "   "
+        facts["git"]["top_collaborators"][0]["name"] = " \t "
+        answers = copy.deepcopy(self.answers)
+        answers["biggest_hit"]["title"] = "   "
+        answers["principle"] = "  \n "
+        answers["glow_up"]["after"] = "  "
+        page, report, _ = self.build_quiet(self.cfg(), facts, answers)
+        skipped = {r["card"] for r in report if not r["built"]}
+        self.assertTrue({"biggest_hit", "glow_up", "collaborator"} <= skipped, skipped)
+        self.assertNotIn('class="quote"', self.card(page, "persona"))
+        self.assertIn("Your<br>year", self.card(page, "intro"))
+        self.assertIn("Your year, wrapped", self.card(page, "summary"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_brand_fonts_cannot_break_out_of_the_style(self):
+        _, _, facts, answers = self.make()
+        cfg = self.cfg()
+        cfg["brand"]["font"] = 'Evil"}</style><script>alert(1)</script>{'
+        cfg["brand"]["display_font"] = "Big Shoulders, 'Oswald'; } body { display:none"
+        page, _ = build_wrapped.build(cfg, facts, answers)
+        style = page.split("<style>")[1].split("</style>")[0]
+        self.assertNotIn("<script>alert", page)
+        self.assertNotIn("<", style)
+        self.assertEqual(style.count("{"), style.count("}"))
+        self.assertNotIn("display:none", style)
+        self.assertIn('--font-body: "Evilstylescriptalert1script", ', style)
+        self.assertIn('--font-display: "Big Shoulders", "Oswald body displaynone", ', style)
+        cfg["brand"]["font"], cfg["brand"]["display_font"] = "Inter", ""
+        page, _ = build_wrapped.build(cfg, facts, answers)
+        self.assertIn('--font-body: "Inter", system-ui', page)
+        cfg["brand"]["font"] = "<>{}"
+        page, _ = build_wrapped.build(cfg, facts, answers)
+        self.assertIn("--font-body: system-ui", page)
+
     def test_verify_catches_stale_page(self):
         page, _, facts, answers = self.make()
         changed = copy.deepcopy(facts)

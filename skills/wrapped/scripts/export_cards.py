@@ -32,14 +32,19 @@ def export(page: Path, out_dir: Path, browser: str, keys: list[str] | None = Non
     out_dir.mkdir(parents=True, exist_ok=True)
     if keys is None:
         for old in out_dir.glob("[0-9][0-9]-*.png"):   # cards cut since the last run should not linger
-            old.unlink()
+            browsermod.remove_old(old)
     jobs = [(out_dir / f"{n:02d}-{key}.png", f"{page.as_uri()}?film=1&cards={key}&t=60")
             for n, key in enumerate(built, 1) if keys is None or key in keys]
 
     def shoot(job) -> Path | None:
         png, url = job
-        ok = browsermod.screenshot(browser, url, png, WIDTH, HEIGHT)
-        return png if ok and browsermod.png_size(png) == (WIDTH, HEIGHT) else None
+        if not browsermod.screenshot(browser, url, png, WIDTH, HEIGHT):
+            return None
+        try:
+            size = browsermod.png_size(png)
+        except (ValueError, OSError):        # a cut-short or unreadable image is a failed image, not a crash
+            return None
+        return png if size == (WIDTH, HEIGHT) else None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         return [p for p in pool.map(shoot, jobs) if p]
@@ -65,7 +70,11 @@ def main(argv=None) -> int:
     if not found:
         print("no Chrome, Edge or Chromium found, so no card images (set outputs.browser to point at one)")
         return 1
-    made = export(page, out / "cards", found, [k for k in a.cards.split(",") if k] or None)
+    try:
+        made = export(page, out / "cards", found, [k for k in a.cards.split(",") if k] or None)
+    except browsermod.OutputLocked as exc:
+        print(f"cards:    {exc}")
+        return 1
     print(f"cards:    {len(made)} images in {(out / 'cards').as_posix()}")
     return 0 if made else 1
 
