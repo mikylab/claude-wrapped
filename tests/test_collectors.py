@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills" / "wrapped" / "scripts"))
@@ -17,6 +18,20 @@ import collect_claude  # noqa: E402
 import collect_git  # noqa: E402
 import config  # noqa: E402
 import make_fixtures  # noqa: E402
+
+
+def other_spellings(path: Path, tmp: Path) -> list[str]:
+    """The same folder written differently: other case and slashes (Windows), and through a symlink if allowed."""
+    import os
+    out = [str(path).upper(), str(path).replace("/", "\\").lower() + "\\"] if os.name == "nt" else []
+    link = tmp / f"link-to-{path.name}"
+    try:
+        if not link.exists():
+            link.symlink_to(path, target_is_directory=True)
+        out.append(link.as_posix())
+    except OSError:
+        pass                      # no symlink rights here (Windows without developer mode)
+    return out
 
 
 class FixtureCase(unittest.TestCase):
@@ -76,6 +91,20 @@ class TestGitCollector(FixtureCase):
         self.assertEqual({r["label"] for r in f["repos"]}, {"transit-pipeline", "dashboards"})
         self.assertEqual({s["reason"] for s in f["skipped_repos"]}, {"excluded", "not a git repo"})
 
+    def test_exclude_matches_other_spellings_of_the_path(self):
+        for variant in other_spellings(self.fx["dotfiles"], self.tmp):
+            with self.subTest(variant=variant):
+                f = self.git_facts(repos={"exclude": [variant]})
+                self.assertNotIn("dotfiles", {r["label"] for r in f["repos"]})
+                self.assertIn({"repo": "dotfiles", "reason": "excluded"}, f["skipped_repos"])
+
+    def test_non_ascii_paths_are_read_unquoted(self):
+        repos = {"include": [self.fx["unicode"].as_posix()], "exclude": []}
+        f = self.git_facts(repos=repos)
+        self.assertEqual([(a["area"], a["commits"]) for a in f["totals"]["areas"]], [("Python", 1)])
+        f = self.git_facts(repos={**repos, "exclude_paths": ["dé/*"]})
+        self.assertEqual([a["area"] for a in f["totals"]["areas"]], ["Other"])
+
     def test_busiest_and_counts(self):
         t = self.git_facts()["totals"]
         self.assertEqual(t["busiest_month"], {"month": "2026-03", "commits": 5})
@@ -87,6 +116,31 @@ class TestGitCollector(FixtureCase):
     def test_unmerged_branch_commits_are_counted_once(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")
         self.assertEqual(tp["mine"]["by_month"].get("2026-07"), 1)
+
+    def test_worktrees_and_second_clones_count_once(self):
+        fx = self.fx
+        inc = [fx["transit"].as_posix(), fx["worktree"].as_posix(), fx["dashboards"].as_posix(),
+               fx["clone"].as_posix()]
+        f = self.git_facts(repos={"include": inc, "exclude": []})
+        self.assertEqual(f["totals"]["commits"], 11)
+        self.assertEqual(f["claude_authored_commits"], 1)
+        self.assertEqual(f["top_collaborators"][0], {"name": "Sam Okafor", "commits": 4})
+        self.assertEqual([s["reason"] for s in f["skipped_repos"]], ["same repository as one listed earlier"])
+        self.assertEqual(self.repo(f, "dashboards-copy")["mine"]["commits"], 0)
+        # the first repo listed that has a commit gets it; the total does not change
+        f = self.git_facts(repos={"include": [fx["clone"].as_posix(), fx["dashboards"].as_posix()], "exclude": []})
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(self.repo(f, "dashboards-copy")["mine"]["commits"], 2)
+        self.assertEqual(self.repo(f, "dashboards")["mine"]["commits"], 0)
+
+    def test_stash_and_notes_are_not_commits(self):
+        tp = self.repo(self.git_facts(), "transit-pipeline")
+        self.assertNotIn("2026-08", tp["mine"]["by_month"])
+        self.assertEqual(tp["mine"]["commits"], 9)
+
+    def test_repo_with_no_commits_yet(self):
+        f = self.git_facts(repos={"include": [self.fx["empty"].as_posix()], "exclude": []})
+        self.assertEqual((f["totals"]["commits"], f["skipped_repos"], len(f["repos"])), (0, [], 1))
 
     def test_collaborators(self):
         f = self.git_facts()
@@ -186,6 +240,162 @@ class TestGitCollector(FixtureCase):
                                               capture_output=True, text=True).stdout)
 
 
+class TestAliasLeaks(FixtureCase):
+    REAL_NAMES = ["transit-pipeline", "dashboards", "dotfiles", "not-a-repo", "broken", "Transit Pipeline",
+                  "feature/unfinished", "main",                      # branches
+                  "reviewer", "planner", "ship", "superpowers", "wrapped"]   # agents, commands, plugins, skills
+
+    def test_alias_keeps_every_real_name_out_of_facts(self):
+        import re
+        import merge_facts
+        cfg = self.cfg(window={"timezone": "UTC"}, privacy={"repo_names": "alias"},
+                       repos={"include": [*self.cfg()["repos"]["include"], self.fx["broken"].as_posix()]})
+        git = collect_git.collect(cfg)
+        facts = merge_facts.merge(cfg, git, collect_claude.collect(cfg, self.fx["claude_home"]))
+        text = json.dumps(facts)
+        for name in self.REAL_NAMES:
+            self.assertIsNone(re.search(rf"(?<![\w/-]){re.escape(name)}(?![\w/-])", text), name)
+        # the counts are still there
+        self.assertEqual(len(facts["privacy_manifest"]["repos_skipped"]), 3)
+        self.assertEqual(git["loose_ends"]["unmerged_branches"], 1)
+        tp = git["repos"][0]
+        self.assertEqual(tp["docs"], {"changelog": 3, "decisions": 1, "readme": 1})
+        self.assertEqual(facts["claude"]["setup"], {"skills": 1, "agents": 2, "commands": 1, "plugins": 1, "hooks": 2})
+
+    def test_branch_names_are_never_kept(self):
+        le = self.repo(self.git_facts(), "transit-pipeline")["loose_ends"]
+        self.assertEqual(set(le), {"unmerged_branches", "unpushed_commits", "uncommitted_files"})
+
+    def test_aliases_go_past_z(self):
+        self.assertEqual([collect_git.alias_label(n) for n in (0, 25, 26, 27, 51, 52, 701, 702)],
+                         ["Project A", "Project Z", "Project AA", "Project AB", "Project AZ", "Project BA",
+                          "Project ZZ", "Project AAA"])
+
+
+class TestFailuresAreFriendly(FixtureCase):
+    def fake_git(self, fail):
+        """subprocess.run for collect_git that calls `fail(args)` first: it may raise or return a result."""
+        real = subprocess.run
+
+        def run(args, *a, **kw):
+            got = fail(args)
+            return got if got is not None else real(args, *a, **kw)
+        return mock.patch.object(collect_git.subprocess, "run", side_effect=run)
+
+    def only(self, *repos):
+        return {"repos": {"include": [r.as_posix() for r in repos], "exclude": []}}
+
+    def test_a_repo_git_cannot_read_is_skipped_not_fatal(self):
+        f = self.git_facts(**self.only(self.fx["broken"], self.fx["transit"]))
+        self.assertEqual(f["totals"]["commits"], 9)
+        self.assertEqual(f["skipped_repos"], [{"repo": "broken", "reason": "git could not read it"}])
+
+    def test_dubious_ownership_is_a_skip_reason(self):
+        transit = str(self.fx["transit"])
+
+        def fail(args):
+            if transit in args:
+                return subprocess.CompletedProcess(args, 128, "", f"fatal: detected dubious ownership in "
+                                                                  f"repository at '{transit}'\n")
+        with self.fake_git(fail):
+            f = self.git_facts(**self.only(self.fx["transit"], self.fx["dashboards"]))
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(f["skipped_repos"], [{"repo": "transit-pipeline", "reason":
+                                               "git refused it: owned by another user (see git safe.directory)"}])
+
+    def test_a_slow_repo_is_skipped(self):
+        def fail(args):
+            if "log" in args and str(self.fx["transit"]) in args:
+                raise subprocess.TimeoutExpired(args, 1)
+        with self.fake_git(fail):
+            f = self.git_facts(**self.only(self.fx["transit"], self.fx["dashboards"]))
+        self.assertEqual(f["totals"]["commits"], 2)
+        self.assertEqual(f["skipped_repos"], [{"repo": "transit-pipeline", "reason": "git took too long"}])
+
+    def test_git_log_is_limited_to_the_window(self):
+        calls = []
+        with self.fake_git(lambda args: calls.append(list(args))):
+            self.git_facts(**self.only(self.fx["transit"]))
+        log = next(c for c in calls if "log" in c)
+        self.assertIn("--since=2025-12-30", log)
+
+    def run_main(self, out: Path, *extra: str) -> tuple[int, str]:
+        import contextlib
+        import io
+        import run
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = run.main(["--out-dir", str(out), "--no-claude", "--no-card-images", "--no-open", *extra])
+        return code, buf.getvalue()
+
+    def settings_folder(self, name: str, text: str) -> Path:
+        out = self.tmp / name
+        out.mkdir()
+        (out / "wrapped.toml").write_text(text, encoding="utf-8")
+        return out
+
+    def good_toml(self) -> str:
+        import autoconfig
+        return autoconfig.render_toml({"name": "Jordan Lee", "names": ["Jordan Lee", "jlee"], "emails": [],
+                                       "repos": [self.fx["transit"].as_posix()], "start": "2026-01-01",
+                                       "end": "2026-12-31"})
+
+    def assert_one_line(self, code: int, text: str, *needles: str):
+        self.assertNotEqual(code, 0, text)
+        self.assertNotIn("Traceback", text)
+        lines = [ln for ln in text.splitlines() if not ln.startswith("settings: using")]
+        self.assertEqual(len(lines), 1, text)
+        for n in needles:
+            self.assertIn(n, text)
+
+    def test_run_reports_config_problems_in_one_line(self):
+        cases = {
+            "bad-theme": (self.good_toml().replace('theme = "ember"', 'theme = "pink"'), "brand.theme"),
+            "bad-toml": (self.good_toml() + "\n[[[\n", "wrapped.toml"),
+            "no-identity": (self.good_toml().replace('names = ["Jordan Lee", "jlee"]', "names = []"), "identity"),
+            "bad-date": (self.good_toml().replace('start = "2026-01-01"', 'start = "2026-13-01"'), "window"),
+            "bad-zone": (self.good_toml().replace('timezone = "commit"', 'timezone = "Mars/Olympus_Mons"'),
+                         "tzdata"),
+        }
+        for name, (text, needle) in cases.items():
+            with self.subTest(name):
+                self.assert_one_line(*self.run_main(self.settings_folder(name, text)), needle)
+
+    def test_unknown_timezone_is_a_config_error(self):
+        with self.assertRaises(config.ConfigError) as cm:
+            collect_git.parse_window(self.cfg(window={"timezone": "Mars/Olympus_Mons"}))
+        self.assertIn("pip install tzdata", str(cm.exception))
+        self.assertIn('timezone = "commit"', str(cm.exception))
+
+    def test_locked_card_images_are_one_line_not_a_traceback(self):
+        import browser
+        import export_cards
+        out = self.settings_folder("locked-cards", self.good_toml())
+        locked = getattr(browser, "OutputLocked", PermissionError)
+        with mock.patch.object(browser, "find_browser", return_value="chrome"), \
+                mock.patch.object(export_cards, "export", side_effect=locked("cards/01.png is open in another "
+                                                                             "program; close it and try again")):
+            import contextlib
+            import io
+            import run
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                code = run.main(["--out-dir", str(out), "--no-claude", "--no-open"])
+        text = buf.getvalue()
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("cards:    cards/01.png is open in another program", text)
+
+    def test_missing_git_is_one_clear_line(self):
+        def fail(args):
+            if args and args[0] == "git":
+                raise FileNotFoundError(2, "No such file or directory")
+        out = self.settings_folder("no-git", self.good_toml())
+        with self.fake_git(fail):
+            code, text = self.run_main(out)
+        self.assert_one_line(code, text, "git was not found")
+
+
 class TestClaudeCollector(FixtureCase):
     def facts(self, **over):
         over.setdefault("window", {"timezone": "UTC"})
@@ -205,6 +415,45 @@ class TestClaudeCollector(FixtureCase):
                                          {"project": "dashboards", "sessions": 1}])
         self.assertEqual([(m["model"], m["share"]) for m in f["models"]],
                          [("claude-opus-5-5", 0.5), ("claude-sonnet-5-5", 0.3), ("claude-haiku-5-5-20261001", 0.2)])
+
+    def test_block_lines_and_resumed_copies_count_once(self):
+        # every reply in sessions s1-s3 is written as two lines with one message.id, and s1 was resumed into a
+        # second file that repeats it; none of that may add a session, turn, prompt, token or tool use
+        self.assertTrue((self.fx["claude_home"] / "projects" / "C--work-transit-pipeline" / "s1-resumed.jsonl").is_file())
+        f = self.facts()
+        self.assertEqual((f["sessions"], f["assistant_turns"], f["prompts"]), (4, 10, 5))
+        self.assertEqual(f["tokens"]["cache_creation_input_tokens"], 30)
+        self.assertEqual(f["models"][0], {"model": "claude-opus-5-5", "share": 0.5})
+
+    def test_records_with_odd_timestamps_are_skipped(self):
+        for ts in (1767225600, None, ["2026-01-01"], {"t": 1}, "not a time"):
+            line = json.dumps({"type": "user", "timestamp": ts, "message": {"content": "x"}})
+            m = collect_claude.extract(line)
+            self.assertTrue(m is None or collect_claude._parse_ts(m["timestamp"], None) is None, ts)
+
+    def test_projects_follow_the_repo_not_the_folder_you_cd_into(self):
+        import autoconfig
+        tp, pd = self.fx["transit"], self.fx["dotfiles"]
+        home = self.tmp / "cd-home"
+
+        def write(folder: str, sid: str, cwds: list[str]):
+            d = home / "projects" / folder
+            d.mkdir(parents=True)
+            with (d / f"{sid}.jsonl").open("w", encoding="utf-8") as fh:
+                for i, cwd in enumerate(cwds):
+                    fh.write(json.dumps({"type": "user" if i % 2 == 0 else "assistant", "sessionId": sid,
+                                         "timestamp": f"2026-04-01T10:{i:02d}:00.000Z", "cwd": cwd,
+                                         "message": {"content": "SECRET_PROMPT_TEXT"}}) + "\n")
+        write(autoconfig.encode_project_folder(tp), "c1", [str(tp), str(tp / "src"), str(tp / "src")])
+        # dotfiles is in repos.exclude: a session in a subfolder of it is excluded too
+        write(autoconfig.encode_project_folder(pd), "c2", [str(pd / "sub"), str(pd / "sub")])
+        # a cd from client-x into client-x/src stays client-x, which claude_projects.exclude leaves out
+        write("C--work-client-x", "c3", ["C:/work/client-x", "C:/work/client-x/src", "C:/work/client-x/src"])
+        f = collect_claude.collect(self.cfg(window={"timezone": "UTC"}, privacy={
+            "claude_projects": {"include": ["*"], "exclude": ["*client-x*"]}}), home)
+        self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 1}])
+        self.assertEqual((f["sessions"], f["prompts"], f["assistant_turns"]), (1, 2, 1))
+        self.assertEqual(f["filtered_out_records"], 5)
 
     def test_tools_group_mcp_by_server(self):
         self.assertEqual([(t["tool"], t["uses"], t["mcp"]) for t in self.facts()["top_tools"]], [
@@ -260,6 +509,15 @@ class TestClaudeCollector(FixtureCase):
         self.assertIn("env", inv["settings_keys"])
         self.assertTrue(inv["has_global_claude_md"])
 
+    def test_settings_and_plugins_with_a_byte_order_mark(self):
+        home = self.tmp / "bom-home"
+        (home / "plugins").mkdir(parents=True)
+        (home / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": []}]}}), encoding="utf-8-sig")
+        (home / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {"p@m": [{}]}}),
+                                                                 encoding="utf-8-sig")
+        inv = collect_claude.config_inventory(home)
+        self.assertEqual((inv["hook_count"], inv["plugins"]), (1, ["p"]))
+
     def test_alias_projects(self):
         f = self.facts(privacy={"repo_names": "alias"})
         self.assertEqual([p["project"] for p in f["projects"]], ["Claude project 1", "Claude project 2"])
@@ -290,6 +548,22 @@ class TestConfig(unittest.TestCase):
     def test_example_config_is_valid(self):
         c = config.load(ROOT / "skills" / "wrapped" / "config.example.toml", user_config=None)
         self.assertEqual(c["privacy"]["preset"], "standard")
+
+    def test_font_names_are_plain_text(self):
+        for key in ("font", "display_font"):
+            for bad in ("Inter; } body { color: red", "x</style>", "a\nb", "url(x)"):
+                with self.subTest(key=key, bad=bad), self.assertRaises(config.ConfigError):
+                    config.load(None, overrides={"brand": {key: bad}}, user_config=None)
+            for good in ("", "Inter", "IBM Plex Sans, 'Segoe UI', \"Helvetica Neue\", sans-serif", "Font_2"):
+                config.load(None, overrides={"brand": {key: good}}, user_config=None)
+
+    def test_unused_teammates_names_is_not_offered(self):
+        import tomllib
+        example = tomllib.loads((ROOT / "skills" / "wrapped" / "config.example.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("names", example.get("teammates", {}))
+        self.assertNotIn("names", config.DEFAULTS["teammates"])
+        # an older settings file that still has it loads as before
+        config.load(None, overrides={"teammates": {"names": ["Sam Okafor"]}}, user_config=None)
 
     def test_never_read(self):
         for name in (".env", ".env.local", "prod.env", "id_rsa", "aws_credentials", "server.key"):
@@ -332,6 +606,15 @@ class TestAutoconfig(FixtureCase):
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
         self.assertEqual(facts["git"]["totals"]["commits"], 11)
         self.assertTrue((out / "wrapped.html").is_file())
+
+    def test_a_worktree_is_the_same_repo(self):
+        import autoconfig
+        home = self.tmp / "worktree-home"
+        for repo in (self.fx["transit"], self.fx["worktree"]):
+            (home / "projects" / autoconfig.encode_project_folder(repo.resolve())).mkdir(parents=True)
+        found = autoconfig.discover_repos(home)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].samefile(self.fx["transit"]))     # the main checkout, not the worktree
 
     def test_run_prints_a_link_and_opens_the_page_unless_told_not_to(self):
         import contextlib

@@ -1,9 +1,13 @@
 """Collect Claude Code usage facts for /wrapped. Metadata only, stdlib only.
 
 What is read from ~/.claude/projects/*/*.jsonl, per line, and nothing else:
-  timestamp, sessionId, cwd (basename only), version, type,
+  timestamp, sessionId, cwd, version, type, uuid, requestId, message.id,
   message.model, message.usage.{input,output,cache_creation_input,cache_read_input}_tokens,
-  message.content[].name for blocks of type "tool_use" (the tool's name, never its input).
+  message.content[].name and .id for blocks of type "tool_use" (the tool's name, never its input).
+uuid, requestId, message.id and the tool_use id are only used to count a reply once: Claude Code writes one line
+per content block, each repeating the reply's usage, and a resumed session repeats earlier lines in a new file.
+cwd is only compared with the repos.include / repos.exclude paths, so a session that `cd`s into a subfolder still
+belongs to its repo (and stays excluded with it); what is kept is a repo or folder name, never the path.
 Prompt text, replies, tool inputs and tool results are never copied out. history.jsonl is never opened.
 
 What is read from config: names of skills/agents/commands folders, names of installed plugins,
@@ -19,11 +23,13 @@ import collections
 import datetime as dt
 import fnmatch
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfgmod  # noqa: E402
+from autoconfig import encode_project_folder  # noqa: E402
 from collect_git import parse_window  # noqa: E402
 
 USAGE_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -80,20 +86,23 @@ def extract(line: str) -> dict | None:
         rec = json.loads(line)
     except (json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(rec, dict) or not rec.get("timestamp"):
+    if not isinstance(rec, dict) or not isinstance(rec.get("timestamp"), str) or not rec["timestamp"]:
         return None
     msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
     usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else {}
     tools = []
     content = msg.get("content")
     if isinstance(content, list):
-        tools = [b.get("name") for b in content
+        tools = [(b.get("id") if isinstance(b.get("id"), str) else None, b.get("name")) for b in content
                  if isinstance(b, dict) and b.get("type") == "tool_use" and isinstance(b.get("name"), str)]
-    cwd = rec.get("cwd")
+    ident = lambda v: v if isinstance(v, str) and v else None  # noqa: E731
     return {
         "timestamp": rec["timestamp"],
+        "uuid": ident(rec.get("uuid")),
+        # one reply is written as one line per content block, each repeating message.id, requestId and usage
+        "reply": (ident(msg.get("id")), ident(rec.get("requestId"))) if ident(msg.get("id")) else None,
         "session": str(rec.get("sessionId") or ""),
-        "project": Path(cwd).name if isinstance(cwd, str) and cwd else None,
+        "cwd": ident(rec.get("cwd")),     # compared with the configured repo paths; only a folder name is kept
         "version": rec.get("version") if isinstance(rec.get("version"), str) else None,
         "type": rec.get("type") if rec.get("type") in ("user", "assistant") else None,
         "model": msg.get("model") if isinstance(msg.get("model"), str) else None,
@@ -104,12 +113,52 @@ def extract(line: str) -> dict | None:
     }
 
 
-def _parse_ts(ts: str, tz) -> dt.datetime | None:
+def _parse_ts(ts, tz) -> dt.datetime | None:
+    if not isinstance(ts, str):
+        return None
     try:
         t = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except ValueError:
         return None
     return t.astimezone(tz) if tz else t.astimezone()  # "commit" tz → this machine's local clock
+
+
+class Places:
+    """Which configured repo a working folder belongs to. A folder inside a repo (after a `cd src`) belongs to it."""
+
+    def __init__(self, cfg: dict):
+        def entry(p):
+            return cfgmod.path_key(cfgmod.expand(p)), Path(cfgmod.expand(p)).name
+        self.included = [entry(p) for p in cfg["repos"]["include"]]
+        self.excluded = [entry(p)[0] for p in cfg["repos"]["exclude"]]
+        fold = (lambda s: s.lower()) if os.name == "nt" else (lambda s: s)
+        self.fold = fold
+        # ~/.claude/projects folder names are the starting folder with every other character turned into "-"
+        self.folders_excluded = {fold(encode_project_folder(Path(cfgmod.expand(p)).resolve()))
+                                 for p in cfg["repos"]["exclude"]}
+        self.folders_included = {fold(encode_project_folder(Path(cfgmod.expand(p)).resolve())): name
+                                 for p, (_, name) in zip(cfg["repos"]["include"], self.included)}
+        self.cache: dict[str, tuple[bool, str | None]] = {}
+
+    @staticmethod
+    def _inside(key: str, root: str) -> bool:
+        return key == root or key.startswith(root.rstrip(os.sep) + os.sep)
+
+    def of(self, cwd: str) -> tuple[bool, str | None]:
+        """(in an excluded repo, name of the included repo it is in or None)."""
+        if cwd not in self.cache:
+            key = cfgmod.path_key(cwd)
+            if any(self._inside(key, r) for r in self.excluded):
+                self.cache[cwd] = (True, None)
+            else:
+                inside = [(len(r), n) for r, n in self.included if self._inside(key, r)]
+                self.cache[cwd] = (False, max(inside)[1] if inside else None)
+        return self.cache[cwd]
+
+    def folder(self, name: str) -> tuple[bool, str | None]:
+        """The same, for a transcript folder name."""
+        name = self.fold(name)
+        return name in self.folders_excluded, self.folders_included.get(name)
 
 
 def project_allowed(label: str, rules: dict) -> bool:
@@ -130,7 +179,7 @@ def config_inventory(home: Path) -> dict:
     plugins_file = home / "plugins" / "installed_plugins.json"
     if plugins_file.is_file():
         try:
-            data = json.loads(plugins_file.read_text(encoding="utf-8"))
+            data = json.loads(plugins_file.read_text(encoding="utf-8-sig"))   # -sig: a BOM is skipped
             plugs = data.get("plugins", data) if isinstance(data, dict) else {}
             inv["plugins"] = sorted(k.split("@")[0] for k in plugs) if isinstance(plugs, dict) else []
         except (json.JSONDecodeError, OSError):
@@ -138,8 +187,8 @@ def config_inventory(home: Path) -> dict:
     settings = home / "settings.json"
     if settings.is_file():
         try:
-            s = json.loads(settings.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
+            s = json.loads(settings.read_text(encoding="utf-8-sig"))
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             s = {}
         inv["settings_keys"] = sorted(s.keys()) if isinstance(s, dict) else []
         hooks = s.get("hooks", {}) if isinstance(s, dict) else {}
@@ -162,11 +211,16 @@ def collect(cfg: dict, home: Path) -> dict:
     versions: set[str] = set()
     prompts = 0
     skipped_projects = 0
+    seen_lines: set[str] = set()                  # uuids: a resumed session repeats earlier lines in a new file
+    replies: dict[tuple, set] = {}                # (message.id, requestId) -> tool_use ids counted for that reply
 
+    places = Places(cfg)
     files = sorted(proj_root.glob("*/*.jsonl")) if proj_root.is_dir() else []
     for f in files:
         if f.name in NEVER_OPEN or cfgmod.is_never_read(f):
             continue
+        folder_excluded, folder_repo = places.folder(f.parent.name)
+        start_dir = None              # the folder the session started in: a later `cd` doesn't change its project
         with f.open(encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 m = extract(line)
@@ -175,8 +229,25 @@ def collect(cfg: dict, home: Path) -> dict:
                 t = _parse_ts(m["timestamp"], tz)
                 if t is None or not (start <= t.date() <= end):
                     continue
-                label = m["project"] or f.parent.name
-                if not project_allowed(label, rules):
+                if m["uuid"]:
+                    if m["uuid"] in seen_lines:
+                        continue
+                    seen_lines.add(m["uuid"])
+                if m["type"] == "assistant" and m["reply"] and m["reply"] in replies:
+                    # another block of a reply already counted: only tool uses not seen yet are added
+                    done = replies[m["reply"]]
+                    for tid, name in m["tools"]:
+                        if tid is None or tid not in done:
+                            done.add(tid)
+                            tools[name] += 1
+                    continue
+                cwd = m["cwd"]
+                start_dir = start_dir or cwd
+                excluded, repo = places.of(cwd) if cwd else (False, None)
+                start_excluded, start_repo = places.of(start_dir) if start_dir else (False, None)
+                label = (repo or folder_repo or start_repo
+                         or (Path(start_dir).name if start_dir else None) or f.parent.name)
+                if excluded or start_excluded or folder_excluded or not project_allowed(label, rules):
                     skipped_projects += 1
                     continue
                 sid = m["session"] or f.stem
@@ -190,15 +261,21 @@ def collect(cfg: dict, home: Path) -> dict:
                     if m["model"] and not m["model"].startswith("<"):
                         models[m["model"]] += 1
                     tokens.update(m["usage"])
-                    tools.update(m["tools"])
+                    tools.update(name for _, name in m["tools"])
+                    if m["reply"]:
+                        replies[m["reply"]] = {tid for tid, _ in m["tools"]}
                     by_hour[t.hour] += 1
                     by_weekday[t.strftime("%A")] += 1
                 if m["version"]:
                     versions.add(m["version"])
 
     inventory = config_inventory(home)
+    setup = setup_counts(inventory)
+    if alias:   # skill, agent, command and plugin names can name a project or client: counts only
+        for k in ("skills", "agents", "commands", "plugins"):
+            inventory.pop(k, None)
     if not sessions:
-        return {"sessions": 0, "config": inventory, "setup": setup_counts(inventory)}
+        return {"sessions": 0, "config": inventory, "setup": setup}
 
     days = sorted({s["first"].date() for s in sessions.values()} | {s["last"].date() for s in sessions.values()})
     streak = best = 1
@@ -237,7 +314,7 @@ def collect(cfg: dict, home: Path) -> dict:
         if versions else {},
         "filtered_out_records": skipped_projects,
         "config": inventory,
-        "setup": setup_counts(inventory),
+        "setup": setup,
     }
 
 
@@ -249,8 +326,10 @@ def dry_run(cfg: dict, home: Path) -> dict:
         "enabled": cfg["privacy"]["claude_usage"],
         "project_folders": len(folders),
         "transcript_files": len(list(proj_root.glob("*/*.jsonl"))) if proj_root.is_dir() else 0,
-        "fields_read": ["timestamp", "sessionId", "cwd (folder name only)", "version", "type",
-                        "message.model", "message.usage token counts", "tool_use block names"],
+        "fields_read": ["timestamp", "sessionId", "cwd (matched to your repos; only a folder name is kept)",
+                        "version", "type",
+                        "uuid, requestId, message.id (to count each reply once)",
+                        "message.model", "message.usage token counts", "tool_use block names and ids"],
         "never_read": sorted(NEVER_OPEN) + ["prompt/response text", "tool inputs", "tool results",
                                             "settings.json values"],
     }

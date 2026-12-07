@@ -44,6 +44,33 @@ def _init(repo: Path):
     _git(repo, "config", "commit.gpgsign", "false")
 
 
+def _as(author: tuple[str, str], date: str) -> dict:
+    return {**os.environ, "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1], "GIT_AUTHOR_DATE": date,
+            "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1], "GIT_COMMITTER_DATE": date}
+
+
+def build_extras(root: Path, tp: Path, db: Path, J1: tuple[str, str]) -> dict:
+    """Repos that are not in the fixture's wrapped.toml; tests list them through overrides."""
+    extra = root / "repos-extra"
+    # a linked worktree of transit-pipeline and a second clone of dashboards: same commits, must count once
+    wt = extra / "transit-worktree"
+    _git(tp, "worktree", "add", "-q", "--detach", str(wt))
+    clone = extra / "dashboards-copy"
+    subprocess.run(["git", "clone", "-q", str(db), str(clone)], check=True, capture_output=True)
+    # a file under a non-ASCII folder name, which git quotes ("d\303\251/f.py") unless core.quotePath is off
+    uni = extra / "unicode-names"
+    _init(uni)
+    _commit(uni, J1, "2026-02-02T10:00:00-07:00", "Add module", {"dé/f.py": "x=1\n"})
+    # a folder whose .git points nowhere: git fails on it, and the run must carry on without it
+    broken = extra / "broken"
+    broken.mkdir(parents=True)
+    (broken / ".git").write_text(f"gitdir: {(extra / 'nowhere').as_posix()}\n", encoding="utf-8")
+    # a repo with no commits yet
+    empty = extra / "empty"
+    _init(empty)
+    return {"worktree": wt, "clone": clone, "unicode": uni, "broken": broken, "empty": empty}
+
+
 def build(root: Path) -> dict:
     root = Path(root)
     J1 = (PERSON["names"][0], PERSON["emails"][0])   # identity 1
@@ -82,6 +109,13 @@ def build(root: Path) -> dict:
     _git(tp, "checkout", "-q", "-b", "feature/unfinished")
     _commit(tp, J1, "2026-07-01T09:00:00-07:00", "WIP: incremental loads", {"src/incremental.py": "i=1\n"})
     _git(tp, "checkout", "-q", "main")
+    # a git note and a stash entry, both written as Jordan inside the window: neither is a commit of the work
+    when = "2026-08-01T09:00:00-07:00"
+    _git(tp, "notes", "add", "-m", "reviewed", "HEAD", env=_as(J1, when))
+    stash = subprocess.run(["git", "-C", str(tp), "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m",
+                            "WIP on main: stash"], check=True, capture_output=True, text=True,
+                           env=_as(J1, when)).stdout.strip()
+    _git(tp, "update-ref", "refs/stash", stash)
     # loose ends in the working tree; the data/ file and .env must not be counted or read
     (tp / "notes.txt").write_text("todo\n", encoding="utf-8")
     (tp / ".env").write_text("API_KEY=SECRET_DOTENV\n", encoding="utf-8")
@@ -113,6 +147,7 @@ def build(root: Path) -> dict:
     # --- a folder that is not a git repo ---
     (root / "repos" / "not-a-repo").mkdir()
 
+    extras = build_extras(root, tp, db, J1)
     home = build_claude_home(root / "claude-home")
 
     cfg_path = root / "wrapped.toml"
@@ -138,50 +173,61 @@ include = ["{rp(tp)}", "{rp(db)}", "{rp(pd)}", "{rp(root / "repos" / "not-a-repo
 exclude = ["{rp(pd)}"]
 exclude_paths = ["data/*", "data/**"]
 
-[teammates]
-names = ["Sam Okafor"]
-
 [privacy]
 claude_projects = {{ include = ["*"], exclude = ["*scratch*"] }}
 ''', encoding="utf-8")
     return {"root": root, "config": cfg_path, "claude_home": home, "transit": tp, "dashboards": db,
-            "dotfiles": pd}
+            "dotfiles": pd, **extras}
 
 
 def build_claude_home(home: Path) -> Path:
     proj = home / "projects"
 
-    def session(folder: str, cwd: str, sid: str, start_hour: int, day: str):
+    def session(folder: str, cwd: str, sid: str, start_hour: int, day: str, resumed: bool = False):
         d = proj / folder
         d.mkdir(parents=True, exist_ok=True)
+        at = lambda clock: f"{day}T{start_hour:02d}:{clock}Z"  # noqa: E731
+        first_usage = {"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 1000,
+                       "cache_creation_input_tokens": 10}
+        # Claude Code writes one line per content block of a reply; every line repeats the reply's message.id,
+        # requestId and usage. This reply has two blocks, so two lines: it is still one turn with one usage.
+        reply = {"model": "claude-opus-5-5", "role": "assistant", "id": f"msg_{sid}_1", "usage": first_usage}
         lines = [
-            {"type": "user", "timestamp": f"{day}T{start_hour:02d}:00:00.000Z", "sessionId": sid, "cwd": cwd,
+            {"type": "user", "timestamp": at("00:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-u1",
              "version": "2.1.100", "message": {"role": "user", "content": "SECRET_PROMPT_TEXT please help"}},
-            {"type": "assistant", "timestamp": f"{day}T{start_hour:02d}:01:00.000Z", "sessionId": sid, "cwd": cwd,
+            {"type": "assistant", "timestamp": at("01:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a1",
+             "requestId": f"req_{sid}_1", "version": "2.1.100",
+             "message": {**reply, "content": [{"type": "text", "text": "SECRET_ASSISTANT_TEXT"}]}},
+            {"type": "assistant", "timestamp": at("01:00.500"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a2",
+             "requestId": f"req_{sid}_1", "version": "2.1.100",
+             "message": {**reply, "content": [{"type": "tool_use", "id": f"toolu_{sid}_1", "name": "Bash",
+                                               "input": {"command": "echo SECRET_TOOL_INPUT"}}]}},
+            {"type": "user", "timestamp": at("02:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-u2",
              "version": "2.1.100",
-             "message": {"model": "claude-opus-5-5", "role": "assistant",
-                         "usage": {"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 1000,
-                                   "cache_creation_input_tokens": 10},
-                         "content": [{"type": "text", "text": "SECRET_ASSISTANT_TEXT"},
-                                     {"type": "tool_use", "id": "t1", "name": "Bash",
-                                      "input": {"command": "echo SECRET_TOOL_INPUT"}}]}},
-            {"type": "user", "timestamp": f"{day}T{start_hour:02d}:02:00.000Z", "sessionId": sid, "cwd": cwd,
-             "version": "2.1.100",
-             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1",
+             "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"toolu_{sid}_1",
                                                       "content": "SECRET_TOOL_RESULT"}]}},
-            {"type": "assistant", "timestamp": f"{day}T{start_hour:02d}:45:00.000Z", "sessionId": sid, "cwd": cwd,
-             "version": "2.1.120",
-             "message": {"model": "claude-sonnet-5-5", "role": "assistant",
+            {"type": "assistant", "timestamp": at("45:00.000"), "sessionId": sid, "cwd": cwd, "uuid": f"{sid}-a3",
+             "requestId": f"req_{sid}_2", "version": "2.1.120",
+             "message": {"model": "claude-sonnet-5-5", "role": "assistant", "id": f"msg_{sid}_2",
                          "usage": {"input_tokens": 200, "output_tokens": 80},
                          "content": [{"type": "tool_use", "id": "t2", "name": "Edit", "input": {"x": 1}},
                                      {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"x": 2}}]}},
+            # a record whose timestamp is not a string: skipped, never fatal
+            {"type": "user", "timestamp": 1767225600, "sessionId": sid, "cwd": cwd, "version": "2.1.100",
+             "message": {"role": "user", "content": "SECRET_PROMPT_TEXT odd"}},
         ]
         with (d / f"{sid}.jsonl").open("a", encoding="utf-8") as fh:
             for ln in lines:
                 fh.write(json.dumps(ln) + "\n")
             fh.write("not json at all\n")
+        if resumed:
+            # a resumed session starts a new file that repeats the earlier messages (same uuids and message ids)
+            # under the new session's id; nothing in it is new, so it adds nothing
+            with (d / f"{sid}-resumed.jsonl").open("w", encoding="utf-8") as fh:
+                for ln in lines:
+                    fh.write(json.dumps({**ln, "sessionId": f"{sid}-resumed"}) + "\n")
 
-    session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s1", 15, "2026-03-03")
+    session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s1", 15, "2026-03-03", resumed=True)
     session("C--work-transit-pipeline", "C:/work/transit-pipeline", "s2", 22, "2026-03-04")
     session("C--work-dashboards", "C:/work/dashboards", "s3", 16, "2026-11-20")
     session("C--work-dashboards", "C:/work/dashboards", "s0", 16, "2025-11-20")   # out of window
@@ -234,7 +280,10 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     out = Path(sys.argv[1])
-    if out.exists() and any(out.iterdir()):
-        sys.exit(f"{out} is not empty")
+    if out.exists():
+        try:
+            out.rmdir()            # succeeds only for an empty folder; build() makes it again
+        except OSError:
+            sys.exit(f"{out} is not empty")
     paths = build(out)
     print(f"fixtures written to {out}\nconfig: {paths['config']}")

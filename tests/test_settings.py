@@ -60,7 +60,7 @@ class SettingsCase(unittest.TestCase):
 
     def test_open_is_no_longer_a_preset_but_old_files_still_load(self):
         original = self.rendered()
-        legacy = original.replace('preset = "standard"', 'preset = "open"    ', 1)
+        legacy = original.replace('# preset = "standard"', 'preset = "open"', 1)
         self.assertNotEqual(legacy, original)
         out = self.folder(legacy)
         self.assertEqual(self.load(out)["privacy"]["preset"], "standard")
@@ -88,12 +88,27 @@ class SettingsCase(unittest.TestCase):
         self.assertEqual(len(changed), 1, changed)
         self.assertTrue(changed[0][1].startswith('preset = "strict"'))
         self.assertIn("# strict | standard", changed[0][1])
-        self.assertEqual(changed[0][0].index("#"), changed[0][1].index("#"))   # comment stays in its column
+        self.assertTrue(changed[0][0].startswith('# preset = "standard"'))      # the commented line is used
+        self.assertEqual(changed[0][0].index("# strict"), changed[0][1].index("# strict"))   # comment keeps column
         self.assertEqual(self.load(out)["privacy"]["preset"], "strict")
         self.assertEqual(self.run_cli(out, "set", "preset", "standard")[0], 0)
-        self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"), original)
+        self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"),
+                         after.replace('preset = "strict"  ', 'preset = "standard"', 1))
         self.assertEqual(self.run_cli(out, "set", "preset", "strict")[0], 0)
         self.assertEqual((out / "wrapped.toml").read_text(encoding="utf-8"), after)
+
+    def test_written_settings_leave_the_preset_to_the_audience(self):
+        original = self.rendered()
+        self.assertIn('# preset = "standard"', original)
+        self.assertEqual(self.load(self.folder(original))["privacy"]["preset"], "standard")
+        social = original.replace('audience = "team"', 'audience = "social"', 1)
+        out = self.folder(social)
+        self.assertEqual(self.load(out)["privacy"]["preset"], "strict")
+        code, text = self.run_cli(out, "show")
+        self.assertIn("strict (repo names as aliases", text)
+        # once a preset is set, it wins over the audience
+        self.assertEqual(self.run_cli(out, "set", "preset", "standard")[0], 0)
+        self.assertEqual(self.load(out)["privacy"]["preset"], "standard")
 
     def test_same_value_again_does_not_rewrite(self):
         out = self.folder(self.rendered())
@@ -191,6 +206,24 @@ class SettingsCase(unittest.TestCase):
         for name in ("transit-pipeline", "dashboards"):
             self.assertNotIn(name, text)
         self.assertTrue(text.replace(out.as_posix(), "").isascii())
+
+    def test_show_counts_an_excluded_repo_however_it_is_spelled(self):
+        import os
+        transit = self.fx["transit"]
+        variants = [str(transit).upper(), str(transit).replace("/", "\\").lower()] if os.name == "nt" else []
+        link = self.tmp / "link-to-transit"
+        try:
+            link.symlink_to(transit, target_is_directory=True)
+            variants.append(link.as_posix())
+        except OSError:
+            pass
+        for variant in variants:
+            with self.subTest(variant=variant):
+                text = self.rendered().replace("exclude = []", f"exclude = [{variant!r}]".replace("'", '"')
+                                               .replace("\\", "\\\\"), 1)
+                code, shown = self.run_cli(self.folder(text), "show")
+                self.assertEqual(code, 0, shown)
+                self.assertIn("repos:         1\n", shown)
 
     def test_missing_file_is_created_with_detected_defaults(self):
         home = self.tmp / "auto home"

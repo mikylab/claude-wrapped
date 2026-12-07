@@ -39,7 +39,7 @@ DEFAULTS: dict = {
     "identity": {"names": [], "emails": []},
     "repos": {"include": [], "exclude": [], "exclude_paths": []},
     # aliases: show a teammate under a chosen name; key = any name or email they commit under
-    "teammates": {"names": [], "aliases": {}},
+    "teammates": {"aliases": {}},
     "privacy": {
         "preset": "standard",
         "claude_usage": True,
@@ -182,6 +182,11 @@ def validate(cfg: dict) -> None:
     for k in ("primary", "accent", "ink", "paper"):
         if cfg["brand"][k] and not re.fullmatch(r"#[0-9A-Fa-f]{6}", cfg["brand"][k]):
             raise ConfigError(f"brand.{k} must be a #RRGGBB colour (or empty to use the theme)")
+    for k in ("font", "display_font"):
+        # the names go into the page's CSS, so only letters, digits, spaces, commas, quotes and hyphens
+        if not isinstance(cfg["brand"][k], str) or not re.fullmatch(r"[\w ,'\"-]*", cfg["brand"][k]):
+            raise ConfigError(f"brand.{k} must be font names like \"Inter\" or \"IBM Plex Sans, sans-serif\" "
+                              f"(letters, digits, spaces, commas, quotes and hyphens only)")
     for where in ("outputs", "video"):
         unknown = set(cfg[where]["cards"]) - set(DEFAULTS["outputs"]["cards"])
         if unknown:
@@ -227,3 +232,8 @@ def safe_console() -> None:
 
 def expand(path: str) -> str:
     return os.path.abspath(os.path.expanduser(path))
+
+
+def path_key(path: str | Path) -> str:
+    """A folder path for comparing: ~ expanded, symlinks resolved, and on Windows case and slashes folded."""
+    return os.path.normcase(os.path.realpath(os.path.expanduser(str(path))))
