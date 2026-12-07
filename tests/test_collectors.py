@@ -329,12 +329,19 @@ class TestFailuresAreFriendly(FixtureCase):
         self.assertEqual(f["totals"]["commits"], 2)
         self.assertEqual(f["skipped_repos"], [{"repo": "transit-pipeline", "reason": "git took too long"}])
 
-    def test_git_log_is_limited_to_the_window(self):
+    def test_git_log_walks_all_history(self):
+        # --since stops walking at the first commit older than the date, so a newer commit behind an out-of-order
+        # one was silently dropped; the window is checked per commit instead
         calls = []
         with self.fake_git(lambda args: calls.append(list(args))):
             self.git_facts(**self.only(self.fx["transit"]))
         log = next(c for c in calls if "log" in c)
-        self.assertIn("--since=2025-12-30", log)
+        self.assertFalse(any(a.startswith(("--since", "--after", "--max-age")) for a in log), log)
+
+    def test_commit_behind_an_older_one_is_still_counted(self):
+        # the fixture's November commit has an April commit after it in history
+        f = self.git_facts(window={"start": "2026-11-01", "end": "2026-11-30", "timezone": "UTC"})
+        self.assertGreaterEqual(f["totals"]["commits"], 1)
 
     def run_main(self, out: Path, *extra: str) -> tuple[int, str]:
         import contextlib

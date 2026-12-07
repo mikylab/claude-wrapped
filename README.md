@@ -47,7 +47,8 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 Fixes from a review of the 0.2 beta:
 
 - **Correct counts.** Commits are no longer counted twice across clones and worktrees; stash and git-notes entries
-  no longer count as your commits; Claude Code token, turn and model totals count each reply once (they were
+  no longer count as your commits; a commit with an older one after it in history (after a rebase or
+  cherry-pick) is no longer skipped; Claude Code token, turn and model totals count each reply once (they were
   inflated).
 - **No tracebacks.** A repo git can't read is skipped with a reason; a missing git, a bad setting, a time zone
   your Python can't find, or an output file open in another program each print one line saying what to do.
