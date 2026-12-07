@@ -378,8 +378,10 @@ class TestBuildVideo(OutputCase):
             self.skipTest("Playwright or ffmpeg is not installed")
         out = self.copy_out("video render é", '\n[video]\nseconds = 2\ncards = ["intro", "total"]\n')
         code, text = self.run_main(out)
-        if code != 0 and ("could not start" in text or "could not render" in text):
-            self.skipTest("Playwright could not start or render a browser here: " + text.strip())
+        # skip only when the browser cannot launch or navigate here; a frame mismatch, an ffmpeg failure or any
+        # other render error is a real failure
+        if code != 0 and ("could not start" in text or "the browser failed" in text):
+            self.skipTest("Playwright could not start or drive a browser here: " + text.strip())
         self.assertEqual(code, 0, text)
         mp4 = out / "wrapped.mp4"
         self.assertTrue(mp4.is_file())
