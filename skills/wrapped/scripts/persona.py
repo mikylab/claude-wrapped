@@ -123,6 +123,7 @@ def choose(git: dict) -> dict | None:
         "style": {"rhythm": "bursty" if bursty else "steady", "range": "focused" if focused else "roaming",
                   "size": "small" if small else "big"},
         "rhythm_share": rhythm_share, "range_share": range_share, "files_per_commit": files,
+        "claude_share": round((t.get("claude_assisted_commits") or 0) / commits, 4),
         "part": part["key"], "peak_hour": peak, **_area_fields(area),
         "teammate": {"animal": mate, "word": STYLE_WORD[mate], "part": parts[mate_part]["key"],
                      **_area_fields(mate_area), "reason": reason, "value": value},

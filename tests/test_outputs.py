@@ -205,7 +205,7 @@ class TestCardImages(OutputCase):
     def test_card_keys_come_from_the_page(self):
         import export_cards
         keys = export_cards.card_keys(self.page)
-        self.assertEqual(len(keys), 20)
+        self.assertEqual(len(keys), 21)
         self.assertEqual(keys[:2], ["intro", "total"])
 
     def test_deck_script_keys_motion_and_empty_deck(self):

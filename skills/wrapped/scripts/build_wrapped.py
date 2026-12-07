@@ -17,6 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfgmod  # noqa: E402
+import art  # noqa: E402
+import persona as personamod  # noqa: E402
 from claims import Claims  # noqa: E402
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -26,19 +28,26 @@ BODY_STACK = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 FIELD_OF = {  # which flat colour field each card sits on
     "intro": "primary", "total": "accent", "projects": "ink", "genres": "paper", "busiest_month": "paper",
     "glow_up": "primary", "quality": "accent", "claude": "ink", "collaborator": "paper", "biggest_hit": "accent",
-    "tracklist": "primary", "persona": "ink", "summary": "paper",
+    "tracklist": "primary", "persona": "ink", "teammate": "ink", "summary": "paper",
     "clock": "primary", "streak": "ink", "instruments": "paper", "models": "primary", "tokens": "accent",
     "setup": "ink", "unreleased": "ink",
 }
 BANDED = {"genres", "models"}   # cards whose body is full-bleed bands
-# the persona's time word comes from the same day-part fact as the clock card, so the two always agree
-PERSONA_WHEN = {"early": "Early-bird", "day": "Nine-to-five", "evening": "Evening-shift", "night": "Night-owl"}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-PERSONA_NOUN = {
-    "SQL & Data": "Query Composer", "Python": "Pipeline Builder", "Tests": "Safety Netter", "Docs": "Explainer",
-    "Web & UI": "Interface Maker", "CI & Config": "Systems Tuner", "Notebooks": "Explorer", "R": "Modeler",
-    "Dashboards": "Chart Maker", "Other": "Generalist",
+# the persona card's time tag comes from the same day-part fact as the clock card, so the two always agree
+TIME_TAG = {"early": "Early bird", "day": "Nine-to-five", "evening": "Evening shift", "night": "Night owl"}
+ANIMAL_NAME = {"bear": "polar bear"}           # how an art.ANIMALS key reads in a sentence, when it differs
+GEAR_PHRASE = {
+    "hardhat": "in a hard hat", "net": "with a net", "glasses": "in glasses", "wrench": "with a wrench",
+    "magnifier": "with a magnifying glass", "paintbrush": "with a paintbrush", "compass": "with a compass",
+    "pencil": "with a pencil", "clipboard": "with a clipboard", "multitool": "with a multitool",
 }
+# the teammate's "why" line, from its three working-style measures
+STYLE_PHRASE = {
+    "rhythm": {True: "Works in big bursts", False: "Shows up every day"},
+    "range": {True: "goes deep on one repo", False: "roams every repo"},
+}
+FILES_BAR_MAX = 6          # the files-per-commit bar is full at this many files
 e = html.escape
 
 
@@ -493,39 +502,115 @@ def _month_name(ym: str) -> str:
     return calendar.month_name[int(ym[5:7])]
 
 
-def hours_chart(K: Claims, peak: int) -> str:
-    """24 bars, midnight to midnight, from the person's commits by hour."""
+PART_WORD = {"early": "early hours", "day": "working day", "evening": "evening", "night": "night"}
+
+
+def _no_persona(K: Claims) -> str | None:
+    """Why the persona cards are skipped, or None when there is a persona to show."""
+    if "persona" not in K.data["facts"]:
+        return "facts.json is from an older version with no persona; rerun the collectors to add one"
+    return None if K.has("persona.animal") else "not enough data for a persona (no commits, areas or clock)"
+
+
+def _figure(p: dict) -> str:
+    """The animal in its gear, titled for screen readers: "An ant in a hard hat"."""
+    name = ANIMAL_NAME.get(p["animal"], p["animal"])
+    title = f'{"An" if name[0] in "aeiou" else "A"} {name} {GEAR_PHRASE[p["gear"]]}'
+    return art.figure(p["animal"], p["gear"], title)
+
+
+def _holo(sky_key: str, inner: str, cls: str = "holo") -> str:
+    sky = art.SKY[sky_key]
+    return (f'<div class="{cls}" style="--sky:{sky["sky"]};--ink:{sky["ink"]};--soft:{sky["soft"]};'
+            f'--hl:{sky["hl"]}"><div class="holo-in">{inner}</div></div>')
+
+
+def _title(word: str, noun: str, biggest: float, budget: float) -> str:
+    """Style word over the noun, each on one line, sized so the longer one fits the card's width."""
+    longest = max(len(word), len(noun))
+    return (f'<h2 class="display holo-name" style="--size:{size_for("x" * longest, biggest, budget)}">'
+            f'{e(word)}<br>{e(noun)}</h2>')
+
+
+def day_strip(K: Claims) -> str:
+    """24 bars, midnight to midnight, with the persona's peak hour highlighted and labelled."""
     by_hour = K.get("git.totals.by_hour", default={}) or {}
-    top = max(by_hour.values(), default=0)
-    if not top:
-        return '<div class="push"></div>'
+    top = max(by_hour.values(), default=0) or 1
+    peak = int(K.get("persona.peak_hour"))
+    label = K.show("persona.peak_hour", "hour12")
     ticks = {0: "12a", 6: "6a", 12: "12p", 18: "6p"}
-    bars = "".join(
-        f'<div class="{"peak" if h == peak else ""}"><i style="--v:{by_hour.get(str(h), 0) / top:.3f}"></i>'
-        f'<span data-ordinal>{ticks.get(h, "")}</span></div>' for h in range(24))
-    return f'<div class="months hours" aria-hidden="true">{bars}</div>'
+    # the peak is the busiest hour inside your day-part, so the hours outside it are dimmed: a taller bar there
+    # should not look like the peak was missed
+    part = next(x for x in K.get("git.totals.clock.parts") if x["key"] == K.get("persona.part"))
+    span = part["end"] - part["start"] if part["end"] > part["start"] else part["end"] + 24 - part["start"]
+    inside = {(part["start"] + i) % 24 for i in range(span)}
+    bars = []
+    for h in range(24):
+        flag = f'<em>{e(label)} peak</em>' if h == peak else ""
+        cls = "peak" if h == peak else ("" if h in inside else "out")
+        bars.append(f'<div class="{cls}">{flag}'
+                    f'<i style="--v:{by_hour.get(str(h), 0) / top:.3f}"></i>'
+                    f'<span data-ordinal>{ticks.get(h, "")}</span></div>')
+    return (f'<div class="day24" aria-hidden="true">{"".join(bars)}</div>'
+            f'<p class="sr">Busiest hour in your {e(PART_WORD[part["key"]])}: '
+            f'{K.show("persona.peak_hour", "hour12")}.</p>')
+
+
+def _bar(name: str, shown: str, v: float) -> str:
+    return (f'<div class="bar"><span>{e(name)}</span><i style="--v:{max(0.0, min(v, 1.0)):.3f}"></i>'
+            f'<b>{shown}</b></div>')
 
 
 def card_persona(K: Claims):
-    if not (K.has("git.totals.areas.0.area") and K.has("git.totals.clock.parts")):
-        return None, "not enough data for a persona"
-    hour = int(K.get("git.totals.peak_hour"))
-    part = f'git.totals.clock.parts.{K.get("git.totals.clock.top")}'
-    when = PERSONA_WHEN[K.get(part + ".key")]
-    noun = PERSONA_NOUN.get(K.get("git.totals.areas.0.area"), "Generalist")
-    quote = ""
-    if K.has("principle", "answers"):
-        principle = K.show("principle", "text", "answers")
-        warn_if_long(K, "principle", principle)
-        quote = (f'<p class="quote" style="font-size:{prose_size(principle, 6.2, 59, 3.4)}cqw">'
-                 f'&ldquo;{e(principle)}&rdquo;</p>')
-    return f'''<p class="say">Your data persona</p>
-<h2 class="display pop" style="--size:{size_for("x" * max(len(w) for w in (when + " " + noun).split()), 25, 150)};margin-top:5cqw">{e(when)}<br>{"<br>".join(e(w) for w in noun.split())}</h2>
-{quote}
-{hours_chart(K, hour)}
-<p class="fine" style="margin-top:4cqw">Your day, hour by hour. Your commits are thickest from {K.show(part + ".start", "hour12")} to {K.show(part + ".end", "hour12")},
-and {K.show("git.totals.areas.0.share", "pct")} of them are mostly {e(K.show("git.totals.areas.0.area", "text"))}.
-{"The quote is a principle you gave." if quote else ""}</p>''', None
+    if (why := _no_persona(K)) is not None:
+        return None, why
+    p = K.get("persona")
+    # a Safety Netter's tests bar would always be full, so theirs shows docs instead
+    touch, share = (("docs", "git.totals.docs_commit_share") if p["area"] == "Tests"
+                    else ("tests", "git.totals.test_commit_share"))
+    bars = [
+        _bar("Busiest days", K.show("persona.rhythm_share", "pct"), p["rhythm_share"]),
+        _bar("Main repo", K.show("persona.range_share", "pct"), p["range_share"]),
+        _bar("Files per commit", K.show("persona.files_per_commit", "decimal1"),
+             p["files_per_commit"] / FILES_BAR_MAX),
+        _bar(f"Touching {touch}", K.show(share, "pct"), K.get(share)),
+    ]
+    if not K.get("claude.disabled") and K.get("persona.claude_share") is not None:
+        bars.append(_bar("With Claude", K.show("persona.claude_share", "pct"), p["claude_share"]))
+    inner = f'''<p class="holo-top"><span>{e(TIME_TAG[p["part"]])}</span><span>{K.show("window.end", "year")}</span></p>
+{_title(p["word"], p["noun"], 9, 125)}
+<div class="holo-art">{_figure(p)}</div>
+{day_strip(K)}
+<div class="holo-bars">{"".join(bars)}</div>'''
+    return f'''<p class="say">Your code personality</p>
+{_holo(p["part"], inner)}
+<p class="fine">Busiest days: share of your commits on your busiest fifth of active days.
+Main repo: share in your top repo. Files per commit: the median.</p>''', None
+
+
+def card_teammate(K: Claims):
+    if (why := _no_persona(K)) is not None:
+        return None, why
+    t = K.get("persona.teammate")
+    style = {v[0]: k for k, v in personamod.ANIMALS.items()}.get(t["animal"])
+    loves = t["area"].lower() if t["area"] in ("Tests", "Docs") else t["area"]
+    if style:
+        bursty, focused, small = style
+        who = (f'{STYLE_PHRASE["rhythm"][bursty]}, {STYLE_PHRASE["range"][focused]}, '
+               f'ships {"small" if small else "big"} commits, and loves {e(loves)}.')
+    else:
+        who = f"Loves {e(loves)}."
+    if t["reason"] in ("tests", "docs"):
+        because = f'Yours touched {t["reason"]} {K.show("persona.teammate.value", "pct")} of the time.'
+    else:
+        because = (f'{K.show("git.totals.areas.0.share", "pct")} of your commits are mostly '
+                   f'{e(K.show("persona.area", "text"))}; they bring the {e(t["area"])}.')
+    inner = f'''<p class="holo-top"><span>{e(TIME_TAG[t["part"]])}</span><span>Ideal teammate</span></p>
+{_title(t["word"], t["noun"], 7.5, 100)}
+<div class="holo-art">{_figure(t)}</div>'''
+    return f'''<p class="say">Your ideal teammate</p>
+{_holo(t["part"], inner, "holo mate")}
+<p class="say why">{who} {because}</p>''', None
 
 
 def card_summary(K: Claims):
@@ -552,16 +637,24 @@ def card_summary(K: Claims):
                f'{e(K.show("git.repos.0.label", "text"))}</b>'
                f'<span>most played project</span></div>')
     title = f'{e(K.show("person.name", "text"))}, wrapped' if K.has("person.name") else "Your year, wrapped"
+    # the principle lives here, not on the persona card: that card is made for posting, these are their own words
+    quote = ""
+    if K.has("principle", "answers"):
+        principle = K.show("principle", "text", "answers")
+        warn_if_long(K, "principle", principle)
+        quote = (f'<p class="quote" style="font-size:{prose_size(principle, 5.4, 52, 3.2)}cqw">'
+                 f'&ldquo;{e(principle)}&rdquo;</p>')
     return f'''<p class="say">{title}</p>
-<div class="stats">{top}{grid}</div>
-<p class="fine push">{window_label(K)}. Your commits only.</p>''', None
+<div class="stats{" compact" if quote else ""}">{top}{grid}</div>
+{quote}
+<p class="fine push">{window_label(K)}. Your commits only.{" The quote is a principle you gave." if quote else ""}</p>''', None
 
 
 CARDS = {
     "intro": card_intro, "total": card_total, "projects": card_projects, "genres": card_genres,
     "busiest_month": card_busiest_month, "glow_up": card_glow_up, "quality": card_quality, "claude": card_claude,
     "collaborator": card_collaborator, "biggest_hit": card_biggest_hit, "tracklist": card_tracklist,
-    "persona": card_persona, "summary": card_summary,
+    "persona": card_persona, "teammate": card_teammate, "summary": card_summary,
     "clock": card_clock, "streak": card_streak, "instruments": card_instruments, "models": card_models,
     "tokens": card_tokens, "unreleased": card_unreleased, "setup": card_setup,
 }
@@ -569,7 +662,7 @@ TITLES = {
     "intro": "Intro", "total": "Total commits", "projects": "Top projects", "genres": "Top genres",
     "busiest_month": "Busiest month", "glow_up": "Glow-up", "quality": "Testing", "claude": "You and Claude",
     "collaborator": "Top collaborator", "biggest_hit": "Biggest hit", "tracklist": "Tracklist",
-    "persona": "Persona", "summary": "Summary",
+    "persona": "Persona", "teammate": "Ideal teammate", "summary": "Summary",
     "clock": "Your clock", "streak": "Longest streak", "instruments": "Top tools", "models": "Models",
     "tokens": "Tokens", "unreleased": "Unreleased work", "setup": "Your setup",
 }

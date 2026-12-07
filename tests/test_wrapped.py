@@ -48,7 +48,7 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual([r["card"] for r in report if not r["built"]], [])
         result = verify.verify(page, facts, answers)
         self.assertEqual(result["problems"], [])
-        self.assertEqual(result["cards"], 20)
+        self.assertEqual(result["cards"], 21)
         self.assertGreater(result["claims"], 40)
 
     def test_cards_without_data_are_skipped_not_invented(self):
@@ -77,7 +77,7 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual([r["card"] for r in report], [
             "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
             "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
-            "tracklist", "persona", "summary"])
+            "tracklist", "persona", "teammate", "summary"])
 
     def test_new_cards_show_their_facts(self):
         page, _, facts, _ = self.make()
@@ -97,8 +97,106 @@ class WrappedCase(unittest.TestCase):
         part = clock["parts"][clock["top"]]
         self.assertEqual(part["key"], "evening")        # the fixture's commits, read on a UTC clock
         self.assertIn("Evening<br>shift", self.card(page, "clock"))
-        self.assertIn("Evening-shift", self.card(page, "persona"))
+        self.assertIn("Evening shift", self.card(page, "persona"))
         self.assertIn("5 pm to 9 pm", self.card(page, "clock"))
+
+    def bars(self, card):
+        import re
+        return re.findall(r'<div class="bar"><span>([^<]*)</span>', card)
+
+    def test_persona_card_shows_animal_title_and_verified_bars(self):
+        page, _, facts, answers = self.make()
+        card = self.card(page, "persona")
+        self.assertIn("Methodical", card)
+        self.assertIn("Pipeline Builder", card)
+        self.assertIn('class="holo"', card)
+        self.assertIn("<title>An ant in a hard hat</title>", card)
+        self.assertEqual(self.bars(card), ["Busiest days", "Main repo", "Files per commit", "Touching tests",
+                                           "With Claude"])
+        for shown in ("33%", "83%", "1", "17%", "8%"):
+            self.assertIn(f"<b>{shown}</b>", card)
+        self.assertIn("2026", card)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_persona_drops_claude_bar_under_strict(self):
+        page, _, facts, answers = self.make(privacy={"preset": "strict"})
+        card = self.card(page, "persona")
+        self.assertEqual(len(self.bars(card)), 4)
+        self.assertNotIn("With Claude", card)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_persona_bar_is_docs_for_a_safety_netter(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"]["area"] = "Tests"
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        self.assertIn("Touching docs", self.card(page, "persona"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_teammate_card_reason_uses_a_verified_number(self):
+        import re
+        page, _, facts, answers = self.make()
+        card = self.card(page, "teammate")
+        self.assertIn("Many-armed", card)
+        self.assertIn("Safety Netter", card)
+        self.assertIn("Yours touched tests", card)
+        self.assertIn("17%", card)
+        claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
+        self.assertIn(("teammate", "persona.teammate.value", "17%"),
+                      {(c["card"], c["path"], c["shown"]) for c in claims})
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_teammate_complement_reason_quotes_your_top_area(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"]["teammate"].update(reason="complement", value=None)
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        card = self.card(page, "teammate")
+        self.assertIn("Python", card)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_tampered_persona_share_fails_verification(self):
+        page, _, facts, answers = self.make()
+        self.assertIn("<b>83%</b>", self.card(page, "persona"))
+        tampered = page.replace("<b>83%</b>", "<b>93%</b>", 1)
+        self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
+        facts = copy.deepcopy(facts)
+        facts["persona"]["range_share"] = 0.5
+        self.assertFalse(verify.verify(page, facts, answers)["ok"])
+
+    def test_schema_2_facts_skip_both_cards_with_a_reason(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        del facts["persona"]
+        page, report, _ = self.build_quiet(self.cfg(), facts, answers)
+        reasons = {r["card"]: r["reason"] for r in report if not r["built"]}
+        self.assertEqual(set(reasons), {"persona", "teammate"})
+        self.assertIn("rerun", reasons["persona"])
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_principle_moved_to_summary(self):
+        page, *_ = self.make()
+        self.assertNotIn('class="quote"', self.card(page, "persona"))
+        self.assertIn('class="quote"', self.card(page, "summary"))
+
+    def test_no_repo_label_on_either_card_under_alias(self):
+        page, *_ = self.make(privacy={"repo_names": "alias"})
+        real, *_ = self.make()
+        for key in ("persona", "teammate"):
+            for label in ("transit-pipeline", "dashboards", "Project A", "Project B"):
+                self.assertNotIn(label, self.card(page, key))
+                self.assertNotIn(label, self.card(real, key))
+
+    def test_hours_strip_labels_the_persona_peak_hour(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        facts["persona"]["peak_hour"] = 21
+        facts["git"]["totals"]["by_hour"]["21"] = 1
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        card = self.card(page, "persona")
+        self.assertIn("9 pm peak", card)
+        self.assertIn("Busiest hour in your evening: 9 pm", card)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_new_cards_are_skipped_without_their_data(self):
         _, report, *_ = self.make(privacy={"loose_ends": False, "claude_usage": False})
@@ -108,7 +206,7 @@ class WrappedCase(unittest.TestCase):
         # no commits at all: nothing is invented, and nothing divides by zero
         page, report, facts, answers = self.make(identity={"names": ["Nobody Here"], "emails": []})
         skipped = {r["card"] for r in report if not r["built"]}
-        self.assertTrue({"clock", "streak", "total", "persona"} <= skipped)
+        self.assertTrue({"clock", "streak", "total", "persona", "teammate"} <= skipped)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_counts_only_cards_never_name_things(self):
@@ -133,7 +231,8 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual(cfg["review"]["paper"], "Letter")
         self.assertTrue(cfg["outputs"]["card_images"])
         self.assertEqual(cfg["video"]["cards"], ["intro", "total", "projects", "genres", "busiest_month", "clock",
-                                                 "claude", "instruments", "persona", "summary"])
+                                                 "claude", "instruments", "persona", "teammate",
+                                                 "summary"])
 
     def test_duplicate_video_cards_are_rejected(self):
         with self.assertRaises(config.ConfigError) as ctx:
@@ -269,21 +368,21 @@ class WrappedCase(unittest.TestCase):
             return float(re.search(pattern, self.card(page, card)).group(1))
 
         hit_short = size("biggest_hit", r'class="say push" style="font-size:([\d.]+)cqw"')
-        quote_short = size("persona", r'class="quote" style="font-size:([\d.]+)cqw"')
+        quote_short = size("summary", r'class="quote" style="font-size:([\d.]+)cqw"')
         answers["biggest_hit"]["detail"] = "Cut the nightly load from forty minutes to six, then kept going. " * 3
         answers["principle"] = "Measure it twice, ship it once, and write down why you did it that way. " * 2
         page, report, out = self.build_quiet(self.cfg(), facts, answers)
         self.assertLess(size("biggest_hit", r'class="say push" style="font-size:([\d.]+)cqw"'), hit_short)
-        self.assertLess(size("persona", r'class="quote" style="font-size:([\d.]+)cqw"'), quote_short)
+        self.assertLess(size("summary", r'class="quote" style="font-size:([\d.]+)cqw"'), quote_short)
         self.assertEqual(out, "")                    # shrunk to fit: no warning yet
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
         answers["biggest_hit"]["detail"] = "word " * 120
         answers["principle"] = "rule " * 120
         page, report, out = self.build_quiet(self.cfg(), facts, answers)
         warned = {r["card"]: r["warnings"] for r in report if r.get("warnings")}
-        self.assertEqual(set(warned), {"biggest_hit", "persona"})
+        self.assertEqual(set(warned), {"biggest_hit", "summary"})
         self.assertIn("biggest_hit.detail", warned["biggest_hit"][0])
-        self.assertIn("principle", warned["persona"][0])
+        self.assertIn("principle", warned["summary"][0])
         self.assertEqual(len(out.strip().splitlines()), 2)
         self.assertTrue(all(line.startswith("warning:") for line in out.strip().splitlines()))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
@@ -300,7 +399,7 @@ class WrappedCase(unittest.TestCase):
         page, report, _ = self.build_quiet(self.cfg(), facts, answers)
         skipped = {r["card"] for r in report if not r["built"]}
         self.assertTrue({"biggest_hit", "glow_up", "collaborator"} <= skipped, skipped)
-        self.assertNotIn('class="quote"', self.card(page, "persona"))
+        self.assertNotIn('class="quote"', self.card(page, "summary"))
         self.assertIn("Your<br>year", self.card(page, "intro"))
         self.assertIn("Your year, wrapped", self.card(page, "summary"))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])

@@ -180,6 +180,13 @@ class TestTeammate(unittest.TestCase):
         self.assertEqual(p["part"], "night")
         self.assertEqual(p["peak_hour"], 22)
 
+    def test_claude_share_is_co_written_commits_over_commits(self):
+        f = facts(repos=(40,))
+        f["totals"]["claude_assisted_commits"] = 6
+        self.assertEqual(persona.choose(f)["claude_share"], 0.15)
+        del f["totals"]["claude_assisted_commits"]
+        self.assertEqual(persona.choose(f)["claude_share"], 0.0)
+
     def test_alias_has_no_repo_labels(self):
         self.assertNotIn("SECRETLABEL", json.dumps(persona.choose(facts(repos=(50, 30)))))
 
