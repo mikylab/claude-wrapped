@@ -18,6 +18,9 @@ SCHEMA_VERSION = 2
 
 
 def merge(cfg: dict, git: dict, claude: dict | None) -> dict:
+    skipped = git.get("skipped_repos", [])
+    if cfg["privacy"]["repo_names"] != "real":   # reasons only, even for a facts.git.json made with other settings
+        skipped = [{"reason": s.get("reason", "")} for s in skipped]
     return {
         "schema_version": SCHEMA_VERSION,
         "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -30,7 +33,7 @@ def merge(cfg: dict, git: dict, claude: dict | None) -> dict:
             "settings": {k: v for k, v in cfg["privacy"].items() if k != "redact_patterns"},
             "custom_redact_patterns": len(cfg["privacy"]["redact_patterns"]),
             "redactions_applied": git.get("redactions", 0),
-            "repos_skipped": git.get("skipped_repos", []),
+            "repos_skipped": skipped,
             "hard_limits": cfg["hard_limits"],
         },
     }

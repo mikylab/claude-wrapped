@@ -233,6 +233,38 @@ class TestGitCollector(FixtureCase):
                                               capture_output=True, text=True).stdout)
 
 
+class TestAliasLeaks(FixtureCase):
+    REAL_NAMES = ["transit-pipeline", "dashboards", "dotfiles", "not-a-repo", "broken", "Transit Pipeline",
+                  "feature/unfinished", "main",                      # branches
+                  "reviewer", "planner", "ship", "superpowers", "wrapped"]   # agents, commands, plugins, skills
+
+    def test_alias_keeps_every_real_name_out_of_facts(self):
+        import re
+        import merge_facts
+        cfg = self.cfg(window={"timezone": "UTC"}, privacy={"repo_names": "alias"},
+                       repos={"include": [*self.cfg()["repos"]["include"], self.fx["broken"].as_posix()]})
+        git = collect_git.collect(cfg)
+        facts = merge_facts.merge(cfg, git, collect_claude.collect(cfg, self.fx["claude_home"]))
+        text = json.dumps(facts)
+        for name in self.REAL_NAMES:
+            self.assertIsNone(re.search(rf"(?<![\w/-]){re.escape(name)}(?![\w/-])", text), name)
+        # the counts are still there
+        self.assertEqual(len(facts["privacy_manifest"]["repos_skipped"]), 3)
+        self.assertEqual(git["loose_ends"]["unmerged_branches"], 1)
+        tp = git["repos"][0]
+        self.assertEqual(tp["docs"], {"changelog": 3, "decisions": 1, "readme": 1})
+        self.assertEqual(facts["claude"]["setup"], {"skills": 1, "agents": 2, "commands": 1, "plugins": 1, "hooks": 2})
+
+    def test_branch_names_are_never_kept(self):
+        le = self.repo(self.git_facts(), "transit-pipeline")["loose_ends"]
+        self.assertEqual(set(le), {"unmerged_branches", "unpushed_commits", "uncommitted_files"})
+
+    def test_aliases_go_past_z(self):
+        self.assertEqual([collect_git.alias_label(n) for n in (0, 25, 26, 27, 51, 52, 701, 702)],
+                         ["Project A", "Project Z", "Project AA", "Project AB", "Project AZ", "Project BA",
+                          "Project ZZ", "Project AAA"])
+
+
 class TestFailuresAreFriendly(FixtureCase):
     def fake_git(self, fail):
         """subprocess.run for collect_git that calls `fail(args)` first: it may raise or return a result."""

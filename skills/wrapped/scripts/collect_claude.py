@@ -270,8 +270,12 @@ def collect(cfg: dict, home: Path) -> dict:
                     versions.add(m["version"])
 
     inventory = config_inventory(home)
+    setup = setup_counts(inventory)
+    if alias:   # skill, agent, command and plugin names can name a project or client: counts only
+        for k in ("skills", "agents", "commands", "plugins"):
+            inventory.pop(k, None)
     if not sessions:
-        return {"sessions": 0, "config": inventory, "setup": setup_counts(inventory)}
+        return {"sessions": 0, "config": inventory, "setup": setup}
 
     days = sorted({s["first"].date() for s in sessions.values()} | {s["last"].date() for s in sessions.values()})
     streak = best = 1
@@ -310,7 +314,7 @@ def collect(cfg: dict, home: Path) -> dict:
         if versions else {},
         "filtered_out_records": skipped_projects,
         "config": inventory,
-        "setup": setup_counts(inventory),
+        "setup": setup,
     }
 
 

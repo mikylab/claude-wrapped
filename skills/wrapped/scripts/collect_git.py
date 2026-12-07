@@ -216,9 +216,23 @@ def loose_ends(repo: Path, exclude_paths: list[str]) -> dict:
             unpushed += int(git(repo, "rev-list", "--count", f"{up}..{b}", check=False).strip() or 0)
     status = git(repo, "status", "--porcelain", "--untracked-files=normal", check=False).splitlines()
     dirty = [ln for ln in status if ln.strip() and not path_excluded(ln[3:].strip('"'), exclude_paths)]
-    return {"current_branch": default, "unmerged_branches": len(unmerged),
-            "unmerged_branch_names": unmerged, "unpushed_commits": unpushed,
-            "uncommitted_files": len(dirty)}
+    # counts only: branch names can name clients or projects, so they are never kept
+    return {"unmerged_branches": len(unmerged), "unpushed_commits": unpushed, "uncommitted_files": len(dirty)}
+
+
+def alias_label(n: int) -> str:
+    """Project A ... Project Z, Project AA, Project AB, ... for the n-th repo (from 0)."""
+    letters = ""
+    n += 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        letters = chr(65 + r) + letters
+    return f"Project {letters}"
+
+
+def doc_counts(docs: dict) -> dict:
+    """Docs summaries without their text (which can name the project): how many lines or titles of each."""
+    return {k: (len(v) if isinstance(v, list) else 1) for k, v in sorted(docs.items())}
 
 
 def doc_summaries(repo: Path, exclude_paths: list[str], redact, max_lines: int = 12) -> dict:
@@ -261,6 +275,7 @@ def collect(cfg: dict) -> dict:
     ident = Identity(cfg["identity"]["names"], cfg["identity"]["emails"])
     start, end, tz = parse_window(cfg)
     priv = cfg["privacy"]
+    alias = priv["repo_names"] != "real"   # no repo, branch or document text that could name a project
     redact = cfgmod.redactor(cfg)
     excl_repos = {cfgmod.path_key(p) for p in cfg["repos"]["exclude"]}
     excl_paths = cfg["repos"]["exclude_paths"]
@@ -326,7 +341,8 @@ def collect(cfg: dict) -> dict:
             repo_fact["subjects"] = [{"date": m["t"].date().isoformat(), "subject": redact(m["subject"])}
                                      for m in sorted(mine, key=lambda m: m["t"])]
         if priv["docs_summaries"]:
-            repo_fact["docs"] = doc_summaries(path, excl_paths, redact)
+            docs = doc_summaries(path, excl_paths, redact)
+            repo_fact["docs"] = doc_counts(docs) if alias else docs
         if priv["loose_ends"]:
             repo_fact["loose_ends"] = loose_ends(path, excl_paths)
         return repo_fact, mine, hashes
@@ -334,24 +350,27 @@ def collect(cfg: dict) -> dict:
     repos_out, skipped = [], []
     all_mine: list[dict] = []
     seen_dirs: set[str] = set()     # a worktree or a second listing of one repository is read once
+    def skip(path: Path, reason: str) -> None:
+        skipped.append({"reason": reason} if alias else {"repo": path.name, "reason": reason})
+
     for raw in cfg["repos"]["include"]:
         path = Path(cfgmod.expand(raw))
         if cfgmod.path_key(path) in excl_repos:
-            skipped.append({"repo": path.name, "reason": "excluded"}); continue
+            skip(path, "excluded"); continue
         if not (path / ".git").exists():
-            skipped.append({"repo": path.name, "reason": "not a git repo"}); continue
+            skip(path, "not a git repo"); continue
         try:
             shared = common_dir(path)
             if shared in seen_dirs:
-                skipped.append({"repo": path.name, "reason": "same repository as one listed earlier"}); continue
+                skip(path, "same repository as one listed earlier"); continue
             repo_fact, mine, hashes = read_repo(path)
         except GitError as exc:        # one unreadable repo is noted and left out; the rest still count
-            skipped.append({"repo": path.name, "reason": str(exc)}); continue
+            skip(path, str(exc)); continue
         except OSError:
-            skipped.append({"repo": path.name, "reason": "could not read it"}); continue
+            skip(path, "could not read it"); continue
         seen_dirs.add(shared)
         seen |= hashes
-        label = path.name if priv["repo_names"] == "real" else f"Project {chr(65 + len(repos_out))}"
+        label = alias_label(len(repos_out)) if alias else path.name
         repos_out.append({"label": label, **repo_fact})
         all_mine.extend(mine)
 
@@ -441,9 +460,11 @@ def dry_run(cfg: dict) -> dict:
                                           "changed file paths (for areas only)"],
             "never_read": cfgmod.HARD_LIMITS["never_read"]}
     excl = {cfgmod.path_key(p) for p in cfg["repos"]["exclude"]}
-    for raw in cfg["repos"]["include"]:
+    alias = cfg["privacy"]["repo_names"] != "real"
+    for n, raw in enumerate(cfg["repos"]["include"]):
         p = Path(cfgmod.expand(raw))
-        entry = {"repo": p.name, "git": (p / ".git").exists(), "excluded": cfgmod.path_key(p) in excl}
+        entry = {"repo": f"Repo {n + 1}" if alias else p.name, "git": (p / ".git").exists(),
+                 "excluded": cfgmod.path_key(p) in excl}
         if cfg["privacy"]["docs_summaries"] and entry["git"]:
             entry["doc_files"] = [n for n in DOC_FILES if (p / n).is_file()
                                   and not path_excluded(n, cfg["repos"]["exclude_paths"])]
