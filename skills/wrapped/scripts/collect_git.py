@@ -177,13 +177,12 @@ def history_refs(repo: Path) -> list[str]:
     return ["--branches", "--remotes", "--tags", *(["HEAD"] if head else [])]
 
 
-def read_log(repo: Path, since: dt.date | None = None) -> list[dict]:
-    """Commits on every branch, remote branch and tag. `since` stops git walking history older than the window,
-    which matters in huge repos. It goes by commit date, which is never before the author date the window is
-    checked against, so nothing in the window is lost. There is no --until: it would not save any walking, and a
-    commit rebased after the window would be lost."""
-    limit = [f"--since={since.isoformat()}"] if since else []
-    out = git(repo, "log", *history_refs(repo), *limit, "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}",
+def read_log(repo: Path) -> list[dict]:
+    """Commits on every branch, remote branch and tag, all of history; the window is checked per commit by the
+    caller. No --since: git stops walking at the first commit older than it, so a commit behind an out-of-order
+    one (a rebase, a cherry-pick, a clock that was wrong) would be dropped silently. A huge repo that takes too
+    long is skipped with a reason by the git timeout instead."""
+    out = git(repo, "log", *history_refs(repo), "--no-merges", "--use-mailmap", f"--format={LOG_FORMAT}",
               "--name-only")
     commits = []
     for rec in out.split(RS)[1:]:
@@ -299,7 +298,6 @@ def collect(cfg: dict) -> dict:
                 break
         return display_person(name, priv["teammates"], teammate_index)
 
-    since = start - dt.timedelta(days=2)    # margin for time zones: the window is checked per commit below
     seen: set[str] = set()          # across the whole run: a commit counts under the first repo listed that has it
 
     def read_repo(path: Path) -> tuple[dict, list[dict], set[str]]:
@@ -308,7 +306,7 @@ def collect(cfg: dict) -> dict:
         coauthors = collections.Counter()
         claude_authored = 0
         hashes: set[str] = set()
-        for c in read_log(path, since):
+        for c in read_log(path):
             if c["hash"] in seen or c["hash"] in hashes:
                 continue
             hashes.add(c["hash"])
