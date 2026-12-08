@@ -496,8 +496,10 @@ def moments(mine: list[dict], start: dt.date, end: dt.date) -> dict:
     out["hours_used"] = len({m["t"].hour for m in mine})
     out["weekdays_used"] = len({m["t"].weekday() for m in mine})
     out["months_used"] = len({(m["t"].year, m["t"].month) for m in mine})
-    if n > 1:
-        out["fastest_pair_seconds"] = int(min((b["t"] - a["t"]).total_seconds() for a, b in zip(mine, mine[1:])))
+    # a 0-second gap is a copy, not a fast pair (a cherry-pick or a pre-rebase copy keeps the author date)
+    gaps = [int((b["t"] - a["t"]).total_seconds()) for a, b in zip(mine, mine[1:])]
+    if any(g >= 1 for g in gaps):
+        out["fastest_pair_seconds"] = min(g for g in gaps if g >= 1)
     by_day = collections.Counter(m["t"].date() for m in mine)
     days = sorted(by_day)
     if len(days) > 1:

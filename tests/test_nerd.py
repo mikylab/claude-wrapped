@@ -117,7 +117,8 @@ class TestPool(unittest.TestCase):
             "last_of_year": {"time": "23:59", "date": "2026-12-31"}},
             busiest_day={"date": "2026-03-19", "commits": 38}, by_month={"2026-02": 30, "2026-03": 70},
             commits_touching_docs=0, longest_streak_days=12, peak_hour=9, claude_assisted_commits=38)
-        c = claude_with(sessions=212, longest_session_minutes=682, claude_code_versions={"count": 14},
+        c = claude_with(sessions=212, longest_sitting={"active_minutes": 682, "gap_minutes": 30},
+                        claude_code_versions={"count": 14},
                         models=[{"model": "claude-opus-4", "share": 0.73}, {"model": "a", "share": 0.1},
                                 {"model": "b", "share": 0.1}, {"model": "c", "share": 0.05},
                                 {"model": "d", "share": 0.02}],
@@ -162,6 +163,19 @@ class TestGitFacts(unittest.TestCase):
         self.assertIsNone(fact("latest_night", git_with(moments={"latest_night": {"time": "05:00",
                                                                                    "date": "2026-10-13"}})))
 
+    def test_latest_night_leaves_the_minutes_after_midnight_to_after_midnight(self):
+        # one 00:03 commit is both the latest-night and the after-midnight commit: show the time once
+        m = {"latest_night": {"time": "00:03", "date": "2026-10-13"}, "after_midnight": "00:03"}
+        got = ids(git_with(moments=m))
+        self.assertIn("after_midnight", got)
+        self.assertNotIn("latest_night", got)
+        for time in ("00:00", "00:04"):
+            with self.subTest(time=time):
+                self.assertIsNone(fact("latest_night", git_with(moments={
+                    "latest_night": {"time": time, "date": "2026-10-13"}, "after_midnight": time})))
+        self.assertIsNotNone(fact("latest_night", git_with(moments={
+            "latest_night": {"time": "00:05", "date": "2026-10-13"}, "after_midnight": "00:01"})))
+
     def test_pi_day(self):
         g = git_with(moments={"special_days": {"pi_day": "2026-03-14"}})
         f = fact("pi_day", g)
@@ -202,6 +216,18 @@ class TestGitFacts(unittest.TestCase):
         f = fact("fastest_pair", git_with(moments={"fastest_pair_seconds": 30}))
         self.assertEqual((f["tier"], f["values"]["seconds"]), ("common", 30))
         self.assertIsNone(fact("fastest_pair", git_with(moments={"fastest_pair_seconds": 31})))
+
+    def test_fastest_pair_singular_and_plural(self):
+        one = fact("fastest_pair", git_with(moments={"fastest_pair_seconds": 1}))
+        self.assertEqual(one["template"], "fastest_pair.one")
+        self.assertEqual(text(one), "1 / second between your two fastest back-to-back commits.")
+        nine = fact("fastest_pair", git_with(moments={"fastest_pair_seconds": 9}))
+        self.assertNotIn("template", nine)
+        self.assertEqual(text(nine), "9 / seconds between your two fastest back-to-back commits.")
+
+    def test_fastest_pair_never_zero(self):
+        # older facts may still hold a 0-second gap (a cherry-pick keeps the author date): no fact
+        self.assertIsNone(fact("fastest_pair", git_with(moments={"fastest_pair_seconds": 0})))
 
     def test_longest_break(self):
         f = fact("longest_break", git_with(moments={"longest_break": {"days": 14, "back_on": "2026-08-04"}}))
@@ -355,15 +381,34 @@ class TestClaudeFacts(unittest.TestCase):
         self.assertIsNone(fact("bash_runs", git_with(), claude_with(top_tools=[{"tool": "Bash", "uses": 499}])))
 
     def test_longest_session(self):
-        f = fact("longest_session", git_with(), claude_with(longest_session_minutes=682))
+        # the longest sitting (active minutes, the streak card's measure), not the wall-clock session length
+        def sitting(minutes, wall=None):
+            return claude_with(longest_sitting={"active_minutes": minutes, "gap_minutes": 30},
+                               longest_session_minutes=wall if wall is not None else minutes)
+        f = fact("longest_session", git_with(), sitting(682))
         self.assertEqual((f["tier"], f["values"]["minutes"]), ("uncommon", 682))
-        self.assertEqual(f["values"]["film_minutes"], 480)   # strictly under the session: the flight, not LotR
-        f = fact("longest_session", git_with(), claude_with(longest_session_minutes=683))
+        self.assertEqual(f["values"]["film_minutes"], 480)   # strictly under the sitting: the flight, not LotR
+        f = fact("longest_session", git_with(), sitting(683))
         self.assertEqual(f["values"]["film_minutes"], 682)
-        self.assertIn("Lord of the Rings", text(f))
-        f = fact("longest_session", git_with(), claude_with(longest_session_minutes=120))
+        self.assertIn("LOTR", text(f))
+        self.assertIn("Your longest Claude sitting.", text(f))
+        self.assertNotIn("session", text(f))
+        f = fact("longest_session", git_with(), sitting(120))
         self.assertNotIn("film", f["values"])
-        self.assertIsNone(fact("longest_session", git_with(), claude_with(longest_session_minutes=119)))
+        self.assertEqual(text(f), "2 h / Your longest Claude sitting.")
+        self.assertIsNone(fact("longest_session", git_with(), sitting(119)))
+        self.assertEqual(nerd.LONGEST_SITTING_MIN_MINUTES, 120)
+
+    def test_longest_session_ignores_idle_time(self):
+        # a 10-hour session with 1 hour of work is a 1-hour sitting: no fact
+        self.assertIsNone(fact("longest_session", git_with(), claude_with(
+            longest_sitting={"active_minutes": 60, "gap_minutes": 30}, longest_session_minutes=600)))
+        self.assertIsNone(fact("longest_session", git_with(), claude_with(longest_session_minutes=600)))  # older facts
+
+    def test_film_labels_are_short(self):
+        # a text value can wrap, but a short label keeps the line to a few words on the cover
+        self.assertEqual([name for name, _ in nerd.LENGTHS],
+                         ["Titanic", "a transatlantic flight", "the extended LOTR trilogy"])
 
     def test_versions(self):
         f = fact("versions", git_with(), claude_with(claude_code_versions={"first": "a", "last": "b", "count": 8}))

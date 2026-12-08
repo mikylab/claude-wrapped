@@ -334,6 +334,11 @@ class TestGitCollector(FixtureCase):
         self.assertEqual(m["minute_mode"], {"minute": 0, "commits": 2, "share": round(2 / 6, 4)})
         self.assertEqual(m["fastest_pair_seconds"], 22 * 60 + 50)
         self.assertNotIn("pi_time", m)
+        # a cherry-pick keeps the author date under a new hash: a 0-second gap is not a fast pair
+        twins = [c("2026-02-14T13:00:00"), c("2026-02-14T13:00:00"), c("2026-02-14T13:00:07")]
+        self.assertEqual(collect_git.moments(twins, start, end)["fastest_pair_seconds"], 7)
+        self.assertNotIn("fastest_pair_seconds",
+                         collect_git.moments([c("2026-02-14T13:00:00"), c("2026-02-14T13:00:00")], start, end))
         one = collect_git.moments([c("2026-02-14T13:00:00", h="1" * 40)], start, end)
         for key in ("hex_word", "fastest_pair_seconds", "longest_break", "latest_night", "leet", "special_days"):
             self.assertNotIn(key, one)

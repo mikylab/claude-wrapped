@@ -32,7 +32,7 @@ LUNCH_MIN_COMMITS = 10
 BIGGEST_COMMIT_MIN_FILES = 50
 SURGICAL_MIN_SHARE = 0.5
 NO_DOCS_MIN_COMMITS = 50
-LONGEST_SESSION_MIN_MINUTES = 120
+LONGEST_SITTING_MIN_MINUTES = 120     # active minutes, as the streak card's longest sitting counts them
 VERSIONS_MIN = 8
 COWRITTEN_MIN_SHARE = 0.2
 OPUS_MIN_SHARE = 0.5
@@ -47,9 +47,9 @@ GREEN_SQUARES_MIN_DAYS = 7
 REPO_HOPPER_MIN_REPOS = 4
 MODELS_SHOPPER_MIN = 5
 
-# Well-known lengths for the longest Claude session, in minutes; the longest one strictly under the session wins.
-LENGTHS = [("Titanic", 194), ("a transatlantic flight", 480),
-           ("the Lord of the Rings extended trilogy", 682)]
+# Well-known lengths for the longest Claude sitting, in minutes; the longest one strictly under the sitting wins.
+# Labels stay short: the fact's line sits beside its value on the cover.
+LENGTHS = [("Titanic", 194), ("a transatlantic flight", 480), ("the extended LOTR trilogy", 682)]
 
 HOLIDAYS = {"new_year": "New Year's Day", "christmas": "Christmas Day", "new_years_eve": "New Year's Eve"}
 LEET_QUIPS = {"13:37": "Leet o'clock.", "12:34": "One, two, three, four.", "11:11": "Make a wish."}
@@ -66,6 +66,7 @@ FACTS: dict[str, tuple[str, tuple[str, str], str]] = {
     "holiday": ("uncommon", ("date", "date_short"), "You committed on {name:text}."),
     "friday_after_4": ("uncommon", ("n", "int"), "commits on Friday afternoons after {cutoff:hour12}. Brave."),
     "fastest_pair": ("common", ("seconds", "int"), "seconds between your two fastest back-to-back commits."),
+    "fastest_pair.one": ("common", ("seconds", "int"), "second between your two fastest back-to-back commits."),
     "longest_break": ("common", ("days", "int"), "days: your longest break. Back on {back_on:date_short}."),
     "busiest_day": ("common", ("n", "int"), "commits on {date:date_short}. Your busiest day."),
     "busiest_day.month": ("common", ("n", "int"),
@@ -86,9 +87,9 @@ FACTS: dict[str, tuple[str, tuple[str, str], str]] = {
     "surgical": ("common", ("share", "pct"), "of your commits changed a single file. Surgical."),
     "no_docs": ("uncommon", ("docs", "int"),
                 "of your {commits:int} commits touched docs. The code is the documentation."),
-    "longest_session": ("uncommon", ("minutes", "duration"), "Your longest Claude session."),
+    "longest_session": ("uncommon", ("minutes", "duration"), "Your longest Claude sitting."),
     "longest_session.film": ("uncommon", ("minutes", "duration"),
-                             "Your longest Claude session. Longer than {film:text} ({film_minutes:duration})."),
+                             "Your longest Claude sitting. Longer than {film:text} ({film_minutes:duration})."),
     "versions": ("common", ("count", "int"), "versions of Claude Code this year. You update on release day."),
     "minute_mode": ("rare", ("minute", "int"),
                     "minutes past the hour: your favourite time to commit. Squeezing it in before meetings."),
@@ -144,7 +145,8 @@ def _git_facts(git: dict) -> dict[str, dict]:
     if m.get("leet") in LEET_QUIPS:
         out["leet"] = {"values": {"time": m["leet"], "quip": LEET_QUIPS[m["leet"]]}}
     night = m.get("latest_night")
-    if night and "00:00" <= night["time"] <= "04:59":
+    # 00:00-00:04 is after_midnight's, which says the same time; one commit should not fill two rows
+    if night and "00:05" <= night["time"] <= "04:59":
         out["latest_night"] = {"values": dict(night)}
     if "pi_day" in special:
         if m.get("pi_time"):
@@ -158,8 +160,11 @@ def _git_facts(git: dict) -> dict[str, dict]:
         out["holiday"] = {"values": {"date": special[key], "name": HOLIDAYS[key]}}
     if m.get("friday_after_4", 0) >= FRIDAY_MIN_COMMITS:
         out["friday_after_4"] = {"values": {"n": m["friday_after_4"], "cutoff": FRIDAY_CUTOFF_HOUR}}
-    if m.get("fastest_pair_seconds") is not None and m["fastest_pair_seconds"] <= FASTEST_PAIR_MAX_SECONDS:
-        out["fastest_pair"] = {"values": {"seconds": m["fastest_pair_seconds"]}}
+    seconds = m.get("fastest_pair_seconds")
+    if seconds is not None and 1 <= seconds <= FASTEST_PAIR_MAX_SECONDS:     # 0 seconds is a copy (older facts)
+        out["fastest_pair"] = {"values": {"seconds": seconds}}
+        if seconds == 1:
+            out["fastest_pair"]["template"] = "fastest_pair.one"
     brk = m.get("longest_break")
     if brk and brk["days"] >= LONGEST_BREAK_MIN_DAYS:
         out["longest_break"] = {"values": dict(brk)}
@@ -225,8 +230,10 @@ def _claude_facts(git: dict, claude: dict) -> dict[str, dict]:
     tools = claude.get("top_tools") or []
     if tools and tools[0].get("uses", 0) >= TOP_TOOL_MIN_USES:
         out["bash_runs"] = {"values": {"uses": tools[0]["uses"], "tool": tools[0]["tool"]}}
-    minutes = claude.get("longest_session_minutes") or 0
-    if minutes >= LONGEST_SESSION_MIN_MINUTES:
+    # the longest sitting (active minutes, gaps over the sitting's cut-off left out), as the streak card counts it;
+    # the session's wall-clock length counts idle hours, so it is not used
+    minutes = (claude.get("longest_sitting") or {}).get("active_minutes") or 0
+    if minutes >= LONGEST_SITTING_MIN_MINUTES:
         under = [(name, mins) for name, mins in LENGTHS if mins < minutes]
         if under:
             name, mins = max(under, key=lambda nm: nm[1])
