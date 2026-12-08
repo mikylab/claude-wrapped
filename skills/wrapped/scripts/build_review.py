@@ -351,7 +351,7 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     K.card = "cover"                      # the cover sits outside any checked section; its claims are dropped below
     pal = palette(cfgmod.brand_roles(cfg))
     b = pal["base"]
-    ink = pal["fields"]["ink"]
+    roles = pal["roles"]
     paper, height = PAPER[cfg["review"]["paper"]]
     person = facts.get("person", {})
     name = str(person.get("name") or "").strip()
@@ -365,7 +365,7 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
         b["accent"] if contrast("#FFFFFF", b["accent"]) >= 4.5 else b["ink"]
     font = css_fonts(cfg["brand"]["font"])     # sanitised: a font name cannot close the rule or the <style>
     css = CSS % {"paper": paper, "height": height, "body": f'{font + ", " if font else ""}{BODY_STACK}',
-                 "display": DISPLAY_STACK, "ink": ink["bg"], "paper_colour": ink["fg"], "pop": ink["pop"],
+                 "display": DISPLAY_STACK, "ink": roles["panel"], "paper_colour": roles["text"], "pop": roles["highlight"],
                  "primary": b["primary"], "heading": heading}
     bands = "".join(f'<i style="background:{c};width:{w}%"></i>'
                     for c, w in ((b["primary"], 46), (b["accent"], 70), (b["paper"], 100)))

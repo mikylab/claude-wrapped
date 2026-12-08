@@ -25,8 +25,6 @@
     back.disabled = i === 0;
     next.disabled = i === cards.length - 1;
     count.textContent = `${i + 1} of ${cards.length}`;
-    // progress bars sit on top of the card, so they take that card's text colour
-    root.style.setProperty("--chrome", getComputedStyle(cards[i]).getPropertyValue("--chrome-on") || "#fff");
   };
 
   const go = (i, instant) => {

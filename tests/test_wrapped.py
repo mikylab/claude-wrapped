@@ -312,8 +312,10 @@ class WrappedCase(unittest.TestCase):
     def test_alias_hides_mcp_server_names(self):
         page, _, facts, answers = self.make(privacy={"repo_names": "alias"})
         self.assertIn("MCP server 1", self.card(page, "instruments"))
-        self.assertNotIn("github", page)
-        self.assertNotIn("linear", page)
+        # the style holds only settings and CSS (where "linear-gradient" draws the frame), never facts
+        outside_style = page.split("<style>")[0] + page.split("</style>")[1]
+        self.assertNotIn("github", outside_style)
+        self.assertNotIn("linear", outside_style)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_new_settings_are_validated(self):
@@ -540,11 +542,12 @@ class WrappedCase(unittest.TestCase):
 
     def test_themes_and_colour_overrides(self):
         editor, *_ = self.make()
-        self.assertIn("--primary: #FBBF24", editor)
+        self.assertIn("--highlight: #FBBF24", editor)
         graphite, *_ = self.make(brand={"theme": "forest"})
-        self.assertIn("--primary: #139A66", graphite)
+        self.assertIn("--highlight: #139A66", graphite)
         custom, *_ = self.make(brand={"theme": "forest", "accent": "#FF00AA"})
-        self.assertIn("--accent: #FF00AA", custom)
+        self.assertIn("--tok: #FF00AA", custom)
+        self.assertIn("--edge: #FF00AA", custom)
         with self.assertRaises(config.ConfigError):
             self.make(brand={"theme": "nope"})
 
@@ -552,8 +555,50 @@ class WrappedCase(unittest.TestCase):
         for theme in config.PALETTES:
             pal = build_wrapped.palette(config.PALETTES[theme])
             self.assertEqual(pal["warnings"], [], theme)    # text 4.5:1, highlight and muted 3:1 on the panel
-            ink = pal["fields"]["ink"]                      # the old per-field picks, until the cards use the roles
-            self.assertGreaterEqual(build_wrapped.contrast(ink["bg"], ink["fg"]), 4.5, f"{theme}/ink text")
+
+    def test_cards_share_the_palette(self):
+        import re
+        page, *_ = self.make()
+        self.assertIn("--panel: #111A33", page)
+        self.assertNotIn("--bg:#E2622E", page)
+        self.assertEqual(len(re.findall(r'data-card="[a-z_]+" [^>]*style="--bg:var\(--panel\)', page)), 21)
+        self.assertIn("--font-code: " + build_wrapped.CODE_STACK, page)
+        self.assertNotIn('class="grid"', page)
+        blueprint, *_ = self.make(brand={"theme": "blueprint"})
+        self.assertIn('<body class="grid">', blueprint)
+
+    def test_no_music_words(self):
+        import re
+        page, *_ = self.make()
+        visible = re.sub(r"<(style|script)[^>]*>.*?</\1>", "", page, flags=re.S)
+        visible = re.sub(r"<[^>]+>", " ", visible).lower()
+        for word in ("genre", "tracklist", "Biggest hit", "Unreleased", "instrument", "Glow-up", "most played",
+                     "in the vault", "loudest"):
+            self.assertNotIn(word.lower(), visible)
+        self.assertIn('data-card="genres"', page)       # keys stay, so settings keep working
+
+    def test_new_titles(self):
+        self.assertEqual({k: build_wrapped.TITLES[k] for k in ("genres", "tracklist", "biggest_hit", "unreleased",
+                          "glow_up")}, {"genres": "Top languages", "tracklist": "Commit log",
+                                        "biggest_hit": "Biggest ship", "unreleased": "Open branches",
+                                        "glow_up": "Before and after"})
+
+    def test_palette_switch_changes_colours_only(self):
+        import re
+        a, *_ = self.make()
+        strip = lambda p: re.sub(r"<body[^>]*>", "<body>", re.sub(r"<style>.*?</style>", "", p, flags=re.S))
+        for theme in ("blueprint", "foil", "graphite"):
+            b, *_ = self.make(brand={"theme": theme})
+            self.assertEqual(strip(a), strip(b), theme)
+
+    def test_a_hard_to_read_override_is_kept_and_warned(self):
+        _, _, facts, answers = self.make()
+        cfg = self.cfg(brand={"theme": "editor", "paper": "#1A2238"})
+        page, _, out = self.build_quiet(cfg, facts, answers)
+        self.assertIn("--text: #1A2238", page)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("warning:  colour text #1A2238"), lines[0])
 
 
 class SkillPermissionsCase(unittest.TestCase):

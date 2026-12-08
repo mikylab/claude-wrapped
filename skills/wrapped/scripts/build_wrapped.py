@@ -24,15 +24,10 @@ from claims import Claims  # noqa: E402
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 DISPLAY_STACK = '"Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif'
 BODY_STACK = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+CODE_STACK = '"Cascadia Code", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace'
+ROLES = ("edge", "panel", "text", "tok", "tok2", "highlight", "muted", "tag", "tagfg")   # each a :root property
 
-FIELD_OF = {  # which flat colour field each card sits on
-    "intro": "primary", "total": "accent", "projects": "ink", "genres": "paper", "busiest_month": "paper",
-    "glow_up": "primary", "quality": "accent", "claude": "ink", "collaborator": "paper", "biggest_hit": "accent",
-    "tracklist": "primary", "persona": "ink", "teammate": "ink", "summary": "paper",
-    "clock": "primary", "streak": "ink", "instruments": "paper", "models": "primary", "tokens": "accent",
-    "setup": "ink", "unreleased": "ink",
-}
-BANDED = {"genres", "models"}   # cards whose body is full-bleed bands
+BANDED = {"genres", "models"}   # cards whose body is bands sized by share, edge to edge of the panel
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 # the persona card's time tag comes from the same day-part fact as the clock card, so the two always agree
 TIME_TAG = {"early": "Early bird", "day": "Nine-to-five", "evening": "Evening shift", "night": "Night owl"}
@@ -81,8 +76,8 @@ def contrast(a: str, b: str) -> float:
 
 
 def palette(roles: dict) -> dict:
-    """The colour roles, the four base colours the cards and the review still read (until the cards move to the
-    roles), and warnings for any role too hard to read on the panel. A hard-to-read colour is kept, not changed."""
+    """The colour roles, the four base colours the review reads, the stage behind the cards, and warnings for any
+    role too hard to read on the panel. A hard-to-read colour is kept, not changed."""
     base = {"primary": roles["highlight"], "accent": roles["tok"], "ink": roles["panel"], "paper": roles["text"]}
     warnings = []
     for role, need in (("text", 4.5), ("highlight", 3), ("muted", 3)):
@@ -90,21 +85,9 @@ def palette(roles: dict) -> dict:
         if ratio < need:
             warnings.append(f"colour {role} {roles[role]} on panel {roles['panel']} has contrast {ratio:.1f}:1, "
                             f"below the {need:g}:1 wanted; kept as set")
-    return {"roles": roles, "base": base, "warnings": warnings, **_fields(base)}
-
-
-def _fields(base: dict) -> dict:
-    primary, accent, ink, paper = (base[k] for k in ("primary", "accent", "ink", "paper"))
-    fields = {}
-    for name, bg in base.items():
-        fg = max((paper, ink), key=lambda c: contrast(bg, c))
-        # highlight colour for display-size type: the brand colour that stands out most on this field,
-        # else the other neutral, else the text colour
-        brand = max((c for c in (accent, primary) if c != bg) or (bg,), key=lambda c: contrast(bg, c))
-        other = ink if fg == paper else paper
-        pop = brand if contrast(bg, brand) >= 3 else other if contrast(bg, other) >= 2.8 else fg
-        fields[name] = {"bg": bg, "fg": fg, "pop": pop}
-    return {"fields": fields, "stage": mix(ink, "#000000", 0.45)}
+    # the panel, darkened; a light panel only a little, so the text colour (used for the buttons) still reads on it
+    stage = mix(roles["panel"], "#000000", 0.45 if _lum(roles["panel"]) < 0.2 else 0.12)
+    return {"roles": roles, "base": base, "warnings": warnings, "stage": stage}
 
 
 # ---------- helpers ----------
@@ -168,7 +151,7 @@ def card_intro(K: Claims):
     role = ", ".join(K.show(f"person.{k}", "text") for k in ("role", "team") if K.has(f"person.{k}"))
     label = window_label(K)
     if len(label) <= 4:   # a calendar year gets poster treatment; a custom range stays as a sentence
-        when = f'<p class="say push">Wrapped</p><p class="mega" style="--size:{size_for(label, 46, 170)}">{label}</p>'
+        when = f'<p class="say push">Wrapped</p><p class="mega quiet" style="--size:{size_for(label, 46, 170)}">{label}</p>'
     else:
         when = f'<p class="say push">Wrapped<br>{label}</p>'
     return f'''<h1 class="poster pop" style="--size:{size_for("x" * longest, 34, 150)}">{poster}</h1>
@@ -228,40 +211,39 @@ def card_projects(K: Claims):
 <span class="rank-count">{K.show(f"git.repos.{i}.mine.commits")}</span>
 <span class="rank-bar" style="--share:{r["mine"]["commits"] / top:.3f}"></span></li>'''
                    for rank, (i, r) in enumerate(repos, 1))
-    return f'''<p class="say">Your most played projects</p>
+    return f'''<p class="say">Your top projects</p>
 <ol class="ranks">{rows}</ol>
 <p class="fine push">By your commits.</p>''', None
 
 
-def band_stack(K: Claims, pal: dict, rows: list[tuple[str, str, str, float]]) -> str:
-    """Full-bleed bands sized by share. Each row is (name path, name format, share path, weight)."""
-    order = ["primary", "accent", "ink", "primary", "accent"]
+def band_stack(K: Claims, rows: list[tuple[str, str, str, float]]) -> str:
+    """Bands sized by share, edge to edge of the panel. Each row is (name path, name format, share path, weight).
+    The first band is the card's one highlight; the rest are the muted colour, fading down the stack (wrapped.css)."""
     bands = ""
     for i, (name_path, name_fmt, share_path, weight) in enumerate(rows):
-        f = pal["fields"][order[i % len(order)]]
-        bands += f'''<div class="band" style="--grow:{max(1, round(weight * 1000))};--bg:{f["bg"]};--fg:{f["fg"]}">
+        bands += f'''<div class="band" style="--grow:{max(1, round(weight * 1000))}">
 <span class="band-name">{e(K.show(name_path, name_fmt))}</span>
 <span class="band-share">{K.show(share_path, "pct")}</span></div>'''
     return f'<div class="band-stack">{bands}</div>'
 
 
-def card_genres(K: Claims, pal: dict):
+def card_genres(K: Claims):
     areas = K.get("git.totals.areas", default=[])[:5]
     if not areas:
         return None, "no file areas recorded"
-    stack = band_stack(K, pal, [(f"git.totals.areas.{i}.area", "text", f"git.totals.areas.{i}.share", a["share"])
-                                for i, a in enumerate(areas)])
-    return f'''<div class="bands-head"><p class="say">Your top genres</p>
+    stack = band_stack(K, [(f"git.totals.areas.{i}.area", "text", f"git.totals.areas.{i}.share", a["share"])
+                           for i, a in enumerate(areas)])
+    return f'''<div class="bands-head"><p class="say">Your top languages</p>
 <p class="fine" style="margin-top:2cqw">Share of your commits, by what each one mostly changed.</p></div>
 {stack}''', None
 
 
-def card_models(K: Claims, pal: dict):
+def card_models(K: Claims):
     models = K.get("claude.models", default=[])[:4]
     if not models:
         return None, "Claude usage is off or no model was recorded"
-    stack = band_stack(K, pal, [(f"claude.models.{i}.model", "model", f"claude.models.{i}.share", m["share"])
-                                for i, m in enumerate(models)])
+    stack = band_stack(K, [(f"claude.models.{i}.model", "model", f"claude.models.{i}.share", m["share"])
+                           for i, m in enumerate(models)])
     return f'''<div class="bands-head"><p class="say">Your year by model</p>
 <p class="fine" style="margin-top:2cqw">Share of Claude's replies, by model.</p></div>
 {stack}''', None
@@ -281,7 +263,7 @@ def card_clock(K: Claims):
     return f'''<p class="say">Your clock says</p>
 <h2 class="display pop" style="--size:{size_for("x" * max((len(w) for w in label.split()), default=1), 27, 150)};margin-top:4cqw">{"<br>".join(e(w) for w in label.split())}</h2>
 <div class="months week" aria-hidden="true">{bars}</div>
-<p class="say" style="margin-top:5cqw;font-size:5.4cqw"><span class="pop">{K.show(base + ".weekend_share", "pct")}</span> on weekends.
+<p class="say" style="margin-top:5cqw;font-size:5.4cqw">{K.show(base + ".weekend_share", "pct")} on weekends.
 Busiest day: {e(K.show(base + ".top_weekday.day", "text"))}.</p>
 <p class="fine" style="margin-top:4cqw">{K.show(top + ".share", "pct")} of your commits land from
 {K.show(top + ".start", "hour12")} to {K.show(top + ".end", "hour12")}, the most per hour of any part of the day.</p>''', None
@@ -299,7 +281,7 @@ def card_streak(K: Claims):
     if K.has("claude.longest_sitting.active_minutes"):
         length = K.show("claude.longest_sitting.active_minutes", "duration")
         sitting = (f'<p class="say" style="margin-top:12cqw;font-size:5.4cqw">Longest Claude Code sitting</p>'
-                   f'<h2 class="display pop" style="--size:{size_for(length, 22, 110)};margin-top:3cqw">{length}</h2>')
+                   f'<h2 class="display" style="--size:{size_for(length, 22, 110)};margin-top:3cqw">{length}</h2>')
         note = (f' Sitting: active time in one session; pauses over '
                 f'{K.show("claude.longest_sitting.gap_minutes")} min don&rsquo;t count.')
     return f'''<p class="say">Your longest run</p>
@@ -320,7 +302,7 @@ def card_instruments(K: Claims):
 <span class="rank-bar" style="--share:{t["uses"] / top:.3f}"></span></li>'''
                    for rank, (i, t) in enumerate(enumerate(tools), 1))
     grouped = " MCP tools grouped by server." if any(t.get("mcp") for t in tools) else ""
-    return f'''<p class="say">Your top instruments</p>
+    return f'''<p class="say">Your top tools</p>
 <ol class="ranks">{rows}</ol>
 <p class="fine push">Claude Code&rsquo;s most-called tools.{grouped} Names only, never what went in.</p>''', None
 
@@ -354,9 +336,11 @@ def card_unreleased(K: Claims):
              ("uncommitted_files", "uncommitted file", "uncommitted files")]
     if not any(K.get(f"{base}.{k}") for k, _, _ in kinds):
         return None, "nothing unmerged, unpushed or uncommitted"
-    cells = "".join(f'<div class="stat"><b>{K.show(f"{base}.{k}")}</b>'
-                    f'<span>{plural(K.get(f"{base}.{k}"), one, many)}</span></div>' for k, one, many in kinds)
-    return f'''<p class="say">Still in the vault</p>
+    # unmerged branches are what the card is named for, so they are its one highlight
+    cells = "".join(f'<div class="stat{" hi" if n == 0 else ""}"><b>{K.show(f"{base}.{k}")}</b>'
+                    f'<span>{plural(K.get(f"{base}.{k}"), one, many)}</span></div>'
+                    for n, (k, one, many) in enumerate(kinds))
+    return f'''<p class="say">Still in progress</p>
 <div class="stats single">{cells}</div>
 <p class="fine push">Not shipped yet, across your {K.show(base + ".repos")}
 {plural(K.get(base + ".repos"), "repo")} as of today. Counts only.</p>''', None
@@ -377,7 +361,7 @@ def card_setup(K: Claims):
         same = K.get("claude.claude_code_versions.first") == K.get("claude.claude_code_versions.last")
         to = "" if same else f' &rarr; <span class="pop">{e(K.show("claude.claude_code_versions.last", "text"))}</span>'
         journey = (f'<p class="say" style="margin-top:9cqw;font-size:5.4cqw">Claude Code<br>'
-                   f'<span class="pop">{e(first)}</span>{to}</p>')
+                   f'{e(first)}{to}</p>')
     return f'''<p class="say">Your rig</p>
 <div class="stats single">{cells}</div>
 {journey}
@@ -397,7 +381,7 @@ def card_busiest_month(K: Claims):
         f'<i style="--v:{K.get(f"git.totals.by_month.{m}", default=0) / top:.3f}"></i>'
         f'<span>{e(_mon(m))}</span></div>'
         for m in months)
-    return f'''<p class="say">Your loudest month was</p>
+    return f'''<p class="say">Your busiest month was</p>
 <h2 class="display pop" style="--size:{size_for(month, 30, 150)};margin-top:3cqw">{e(month)}</h2>
 <p class="say" style="margin-top:3cqw">{K.show("git.totals.busiest_month.commits")} {plural(top, "commit")}.</p>
 <div class="months" aria-hidden="true">{bars}</div>
@@ -414,7 +398,7 @@ def card_glow_up(K: Claims):
     if not (K.has("glow_up.before", "answers") and K.has("glow_up.after", "answers")):
         return None, "no before/after metric in your answers (add glow_up to answers.json)"
     after = K.show("glow_up.after", "text", "answers")
-    return f'''<p class="say">Your glow-up</p>
+    return f'''<p class="say">Before and after</p>
 <p class="fine" style="margin-top:2cqw">{e(K.show("glow_up.label", "text", "answers", default=""))}</p>
 <div class="shift"><span class="display from">{e(K.show("glow_up.before", "text", "answers"))}</span>
 <span class="display to" style="font-size:{size_for(after, 24, 130)}cqw">{e(after)}</span></div>
@@ -484,7 +468,7 @@ def card_biggest_hit(K: Claims):
     longest = max((len(w) for w in title.split()), default=1)
     detail = K.show("biggest_hit.detail", "text", "answers", default="")
     warn_if_long(K, "biggest_hit.detail", detail)
-    return f'''<p class="say">Your biggest hit</p>
+    return f'''<p class="say">Your biggest ship</p>
 <h2 class="display pop" style="--size:{size_for("x" * longest, 26, 150)};margin-top:5cqw">{e(title)}</h2>
 <p class="say push" style="font-size:{prose_size(detail, 5.4, 54, 3.2)}cqw">{e(detail)}</p>
 <p class="fine" style="margin-top:3cqw">In your own words.</p>''', None
@@ -499,7 +483,7 @@ def card_tracklist(K: Claims):
 <span>{e(_month_name(m))}</span>
 <span class="track-len">{K.show(f"git.totals.by_month.{m}", default=0)}</span></li>'''
                    for i, m in enumerate(months, 1))
-    return f'''<p class="say">The tracklist</p>
+    return f'''<p class="say">Commit log</p>
 <p class="fine" style="margin-top:2cqw">Your commits, month by month.</p>
 <ol class="tracks">{rows}</ol>''', None
 
@@ -678,12 +662,14 @@ def card_summary(K: Claims):
     if K.has("git.totals.claude_assisted_commits"):
         cells.append((K.show("git.totals.claude_assisted_commits"),
                       plural(K.get("git.totals.claude_assisted_commits"), "commit") + " co-written with Claude"))
-    grid = "".join(f'<div class="stat"><b>{v}</b><span>{e(label)}</span></div>' for v, label in cells)
+    # the year's commit count is the summary's one highlight
+    grid = "".join(f'<div class="stat{" hi" if n == 0 else ""}"><b>{v}</b><span>{e(label)}</span></div>'
+                   for n, (v, label) in enumerate(cells))
     top = ""
     if K.has("git.repos.0.mine.commits"):
         top = (f'<div class="stat wide"><b class="fit" style="{fit(K.get("git.repos.0.label"), 13, 172)}">'
                f'{e(K.show("git.repos.0.label", "text"))}</b>'
-               f'<span>most played project</span></div>')
+               f'<span>top project</span></div>')
     title = f'{e(K.show("person.name", "text"))}, wrapped' if K.has("person.name") else "Your year, wrapped"
     # the principle lives here, not on the persona card: that card is made for posting, these are their own words
     quote = ""
@@ -707,23 +693,25 @@ CARDS = {
     "tokens": card_tokens, "unreleased": card_unreleased, "setup": card_setup,
 }
 TITLES = {
-    "intro": "Intro", "total": "Total commits", "projects": "Top projects", "genres": "Top genres",
-    "busiest_month": "Busiest month", "glow_up": "Glow-up", "quality": "Testing", "claude": "You and Claude",
-    "collaborator": "Top collaborator", "biggest_hit": "Biggest hit", "tracklist": "Tracklist",
+    "intro": "Intro", "total": "Total commits", "projects": "Top projects", "genres": "Top languages",
+    "busiest_month": "Busiest month", "glow_up": "Before and after", "quality": "Testing", "claude": "You and Claude",
+    "collaborator": "Top collaborator", "biggest_hit": "Biggest ship", "tracklist": "Commit log",
     "persona": "Persona", "teammate": "Ideal teammate", "summary": "Summary",
     "clock": "Your clock", "streak": "Longest streak", "instruments": "Top tools", "models": "Models",
-    "tokens": "Tokens", "unreleased": "Unreleased work", "setup": "Your setup",
+    "tokens": "Tokens", "unreleased": "Open branches", "setup": "Your setup",
 }
 
 
 def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
     K = Claims(facts, answers)
     pal = palette(cfgmod.brand_roles(cfg))
+    for w in pal["warnings"]:   # a hard-to-read brand colour is kept as set, and said so
+        print(f"warning:  {w}")
     sections, report = [], []
     for key in cfg["outputs"]["cards"]:
         K.card = key
         before, warned = len(K.items), len(K.warnings)
-        body, reason = CARDS[key](K, pal) if key in BANDED else CARDS[key](K)
+        body, reason = CARDS[key](K)
         if body is None:
             del K.items[before:]
             del K.warnings[warned:]
@@ -732,11 +720,11 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
         warnings = K.warnings[warned:]
         for w in warnings:      # printed here so every caller (run.py, this script) shows it
             print(f"warning:  {w}")
-        f = pal["fields"][FIELD_OF[key]]
         cls = "card bands" if key in BANDED else "card"
+        # every card sits on the same panel; the colours themselves live only in :root, so a palette is colour only
         sections.append(
             f'<section class="{cls}" data-card="{key}" aria-label="{e(TITLES[key])}" '
-            f'style="--bg:{f["bg"]};--fg:{f["fg"]};--pop:{f["pop"]};--chrome-on:{f["fg"]}">'
+            f'style="--bg:var(--panel);--fg:var(--text);--pop:var(--highlight)">'
             f'<div class="card-body">{body}</div></section>')
         report.append({"card": key, "built": True, **({"warnings": warnings} if warnings else {})})
 
@@ -751,7 +739,9 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
     built = [r for r in report if r["built"]]
     bars = "".join(f'<button type="button" aria-label="Go to card {i}: {e(TITLES[r["card"]])}"></button>'
                    for i, r in enumerate(built, 1))
-    b = pal["base"]
+    roles = pal["roles"]
+    colours = " ".join(f"--{r}: {roles[r]};" for r in ROLES)
+    body_cls = ' class="grid"' if roles.get("grid") else ""
     page = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -760,15 +750,16 @@ def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
 <title>{e(name)} Wrapped</title>
 <style>
 :root {{
-  --primary: {b["primary"]}; --accent: {b["accent"]}; --ink: {b["ink"]}; --paper: {b["paper"]};
-  --stage: {pal["stage"]}; --chrome: {b["paper"]};
+  {colours}
+  --stage: {pal["stage"]};
   --font-body: {font + ", " if font else ""}{BODY_STACK};
   --font-display: {display + ", " if display else ""}{DISPLAY_STACK};
+  --font-code: {CODE_STACK};
 }}
 {css}
 </style>
 </head>
-<body>
+<body{body_cls}>
 <nav class="progress" aria-label="Cards">{bars}</nav>
 <main class="deck" tabindex="0" aria-label="Wrapped story, {len(built)} cards">
 {"".join(sections)}

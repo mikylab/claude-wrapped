@@ -1,6 +1,6 @@
 # /wrapped
 
-<img src="assets/icon.png" width="96" alt="The /wrapped icon: a cream gift tag with a terminal prompt on an orange field">
+<img src="assets/icon.png" width="96" alt="The /wrapped icon: {/} in violet and mint on a dark navy square">
 
 **Status:** 0.3 is a beta, installed from GitHub (commands under [Install](#install)).
 

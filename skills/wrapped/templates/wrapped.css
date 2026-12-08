@@ -1,9 +1,12 @@
-/* Wrapped story deck. Brand colours arrive as --primary/--accent/--ink/--paper and per-field --bg/--fg/--pop. */
+/* Wrapped story deck. Colours arrive as the palette's roles (--edge --panel --text --tok --tok2 --highlight --muted
+   --tag --tagfg); each card maps them to --bg/--fg/--pop. Every card is the same: a thin --edge frame around the
+   --panel, --text for type, and one thing in --highlight; everything else is --muted or --text. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
+  --chrome: var(--text);
   background: var(--stage);
-  color: var(--paper);
+  color: var(--text);
   font-family: var(--font-body);
   overflow: hidden;
   --h: min(calc(100dvh - 4.5rem), 820px);
@@ -35,19 +38,31 @@ body {
   container-type: inline-size;
   position: relative;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--edge);   /* the frame: a colour or a gradient */
   color: var(--fg);
-  border-radius: clamp(0px, calc((100vw - var(--w)) * 99), 28px); /* square on phones, rounded when framed */
+  border-radius: calc(var(--w) * .06);
   opacity: .35;
   transition: opacity .3s;
 }
 .card.is-active { opacity: 1; }
+/* the panel inside the frame; the content box sits where it did before the frame, so nothing reflows */
 .card-body {
   position: absolute;
-  inset: 0;
-  padding: 13cqw 8cqw 9cqw;
+  inset: 2.4cqw;
+  padding: 10.6cqw 5.6cqw 6.6cqw;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border-radius: 4.2cqw;     /* 70% of the frame's outer radius */
+}
+/* Blueprint: faint graph paper on the panel */
+.grid .card-body {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--tok) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--tok) 9%, transparent) 1px, transparent 1px);
+  background-size: 4.2cqw 4.2cqw;
+  background-position: -1px -1px;
 }
 
 /* ---------- type ---------- */
@@ -62,10 +77,11 @@ body {
 .say { font-size: 7.4cqw; font-weight: 650; line-height: 1.1; text-wrap: balance; }
 /* small print reads like a terminal: this is a tool for people who live in one */
 .fine {
-  font-family: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-code);
   font-size: 3.05cqw; line-height: 1.45; opacity: .85; max-width: 40ch; text-wrap: pretty;
 }
 .pop { color: var(--pop); }
+.quiet { color: var(--fg) !important; }
 .push { margin-top: auto !important; }
 
 .poster { font-size: calc(var(--size) * 1cqw); text-transform: uppercase; overflow-wrap: anywhere; }
@@ -86,23 +102,29 @@ body {
 .rank-name { font-size: 10.5cqw; overflow-wrap: anywhere; text-transform: uppercase; }
 .ranks li:first-child .rank-name { font-size: 15cqw; color: var(--pop); }
 .rank-count { font-size: 4.6cqw; font-weight: 700; font-variant-numeric: tabular-nums; }
-.rank-bar { grid-column: 2 / -1; height: 3.2cqw; margin-top: 2cqw; min-width: 1.2cqw; background: var(--pop); width: calc(var(--share) * 100%); }
+.rank-bar { grid-column: 2 / -1; height: 3.2cqw; margin-top: 2cqw; min-width: 1.2cqw; background: var(--muted); width: calc(var(--share) * 100%); }
+.ranks li:first-child .rank-bar { background: var(--pop); }
 
-/* ---------- genres: full-bleed bands sized by share ---------- */
+/* ---------- languages and models: bands sized by share, edge to edge of the panel. The first is the highlight;
+   the rest are the muted colour, fading toward the panel down the stack (mixed, so the text stays solid) ---------- */
 .card.bands .card-body { padding: 0; }
-.bands-head { padding: 13cqw 8cqw 6cqw; background: var(--bg); color: var(--fg); }
+.bands-head { padding: 10.6cqw 5.6cqw 6cqw; }
 .band-stack { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .band {
   flex: var(--grow) 1 0;
   min-height: 12.5cqw;
-  background: var(--bg);
-  color: var(--fg);
+  background: color-mix(in srgb, var(--muted) var(--mix, 100%), var(--panel));
+  color: var(--text);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 3cqw;
-  padding: 2.5cqw 8cqw;
+  padding: 2.5cqw 5.6cqw;
 }
+.band:first-child { background: var(--highlight); color: var(--panel); }
+.band:nth-child(3) { --mix: 80%; }
+.band:nth-child(4) { --mix: 62%; }
+.band:nth-child(n+5) { --mix: 46%; }
 .band-name { font-size: 9cqw; text-transform: uppercase; }
 .band:first-child .band-name { font-size: 15cqw; }
 .band-share { font-size: 5cqw; font-weight: 750; font-variant-numeric: tabular-nums; }
@@ -113,17 +135,18 @@ body {
 /* ---------- the year as a block matrix: a column per month, a block per day ---------- */
 .matrix { flex: 1; min-height: 0; display: flex; gap: 1.1cqw; margin-top: 6cqw; }
 .matrix div { flex: 1; display: grid; grid-template-rows: repeat(31, 1fr) auto; gap: .45cqw; }
-.matrix i { display: block; background: currentColor; opacity: .13; border-radius: .3cqw; }
+/* shaded in the muted colour; the number above is the card's highlight, so the busiest days are only text colour */
+.matrix i { display: block; background: var(--muted); opacity: .22; border-radius: .3cqw; }
 .matrix .x { opacity: 0; }
-.matrix .l1 { opacity: .38; }
-.matrix .l2 { opacity: .62; }
-.matrix .l3 { opacity: .85; }
-.matrix .l4 { opacity: 1; background: var(--pop); }
+.matrix .l1 { opacity: .5; }
+.matrix .l2 { opacity: .75; }
+.matrix .l3 { opacity: 1; }
+.matrix .l4 { opacity: 1; background: var(--fg); }
 .matrix span { font-size: 2.6cqw; font-weight: 650; text-align: center; padding-top: 1cqw; }
 
 /* ---------- a hundred blocks: each one percent ---------- */
 .hundred { display: grid; grid-template-columns: repeat(10, 1fr); gap: 1.3cqw; margin-top: 8cqw; }
-.hundred i { display: block; aspect-ratio: 1; background: currentColor; opacity: .16; border-radius: .6cqw; }
+.hundred i { display: block; aspect-ratio: 1; background: var(--muted); opacity: .45; border-radius: .6cqw; }
 .hundred .on { background: var(--pop); opacity: 1; }
 
 /* ---------- month bars ---------- */
@@ -134,8 +157,9 @@ body {
 .months.hours span { min-height: 3.4cqw; white-space: nowrap; }
 .tracks.also { flex: 0 1 auto; gap: 2.6cqw; margin-top: 3cqw !important; }
 .months div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1.2cqw; height: 100%; }
-.months i { display: block; width: 100%; height: max(calc(var(--v) * 100%), .6cqw); background: currentColor; opacity: .3; }
-.months .peak i { background: var(--pop); opacity: 1; }
+.months i { display: block; width: 100%; height: max(calc(var(--v) * 100%), .6cqw); background: var(--muted); }
+.months .peak i { background: var(--pop); }
+.months.week .peak i { background: var(--fg); }   /* the clock's highlight is its day-part, so the weekday is text */
 .months span { font-size: 2.6cqw; font-weight: 650; }
 
 /* ---------- tracklist ---------- */
@@ -152,7 +176,7 @@ body {
 .shift .to { font-size: 21cqw; color: var(--pop); }
 
 /* ---------- quote ---------- */
-.quote { font-size: 6.2cqw; font-weight: 650; line-height: 1.2; text-wrap: balance; border-left: 1.2cqw solid var(--pop); padding-left: 4cqw; margin-top: 7cqw !important; }
+.quote { font-size: 6.2cqw; font-weight: 650; line-height: 1.2; text-wrap: balance; border-left: 1.2cqw solid var(--muted); padding-left: 4cqw; margin-top: 7cqw !important; }
 
 /* ---------- persona and teammate: holo trading cards. Colours come from the sky (--sky, --ink, --soft, --hl),
    not the theme, so teammates' cards compare across themes. The holo is its own size container: everything
@@ -196,7 +220,8 @@ body {
 
 /* ---------- summary grid ---------- */
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6cqw 5cqw; margin-top: 8cqw; }
-.stat b { display: block; font-size: 17cqw; color: var(--pop); font-variant-numeric: tabular-nums; }
+.stat b { display: block; font-size: 17cqw; font-variant-numeric: tabular-nums; }
+.stat.hi b { color: var(--pop); }
 .stat span { font-size: 3.8cqw; font-weight: 650; }
 .stats.compact { gap: 3.5cqw 5cqw; margin-top: 6cqw; }   /* room for the principle quote below */
 .stats.compact .stat b { font-size: 12.5cqw; }
@@ -228,17 +253,17 @@ body {
   transition: background .25s;
 }
 .progress button.done::before, .progress button[aria-current="true"]::before { background: var(--chrome); }
-.progress button:focus-visible, .nav button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.progress button:focus-visible, .nav button:focus-visible { outline: 3px solid var(--tok); outline-offset: 2px; }
 
 .nav {
   position: fixed; bottom: .6rem; left: 50%; translate: -50% 0;
   width: var(--w); display: flex; justify-content: space-between; align-items: center;
   padding-inline: .8rem; z-index: 3;
-  font-size: .9rem; color: var(--paper);
+  font-size: .9rem; color: var(--text);
 }
 .nav button {
-  font: inherit; font-weight: 700; color: var(--paper);
-  background: color-mix(in srgb, var(--paper) 12%, transparent);
+  font: inherit; font-weight: 700; color: var(--text);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
   border: 0; border-radius: 999px; padding: .55rem 1.1rem; cursor: pointer; min-width: 5.2rem;
 }
 .nav button:disabled { opacity: .3; cursor: default; }
