@@ -194,7 +194,8 @@ body {
 .holo-name { margin-top: 2.4cqw !important; text-transform: none; }
 .holo-art { flex: 1 1 0; min-height: 0; display: grid; place-items: center; }
 .holo-art svg { width: 100%; height: 100%; }
-.day24 { display: flex; align-items: flex-end; gap: .6cqw; height: 10.7cqw; margin: 1.2cqw 0 4.3cqw; flex: none; }
+/* the top margin is the peak label's room, so it never sits on the animal above */
+.day24 { display: flex; align-items: flex-end; gap: .6cqw; height: 10.7cqw; margin: 6cqw 0 4.3cqw; flex: none; }
 .day24 div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
 .day24 i { display: block; height: max(calc(var(--v) * 100%), .6cqw); background: var(--soft); border-radius: .5cqw; }
 .day24 .peak i { background: var(--hl); }
@@ -287,8 +288,9 @@ body {
 .facts .fact:first-child { border-top: 0; }
 .facts .fact-value { font-size: clamp(5cqw, calc(50cqw / var(--len)), 9cqw); }
 .facts .fact-line { font-size: 3.8cqw; }
-.tier { font-style: normal; font-family: var(--font-code); font-size: 2.7cqw; text-transform: uppercase;
-  letter-spacing: .05em; opacity: .65; margin-right: 1.6cqw; }
+.fact-head { display: flex; flex-direction: column; align-items: flex-start; gap: 1.4cqw; min-width: 0; }
+.tier { font-style: normal; font-family: var(--font-code); font-size: 2.8cqw; text-transform: uppercase;
+  letter-spacing: .05em; opacity: .65; }
 
 /* ---------- chrome: progress + buttons ---------- */
 .progress {

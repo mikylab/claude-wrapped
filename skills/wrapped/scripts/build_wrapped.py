@@ -235,10 +235,13 @@ def fact_html(K: Claims, i: int, tier: bool = False, size: str | None = None) ->
         line.append(f'<span class="{cls}">{e(K.show(f"nerd.{i}.values.{m.group(1)}", m.group(2)))}</span>')
         last = m.end()
     line.append(e(template[last:]))
-    badge = f'<em class="tier">{e(entry["tier"])}</em>' if tier else ""
     style = f' style="font-size:{size}cqw"' if size else ""
-    return (f'<div class="fact" data-fact="{e(entry["id"])}"><b class="fact-value" style="--len:{len(value)}">'
-            f'{e(value)}</b><span class="fact-line"{style}>{badge}{"".join(line)}</span></div>')
+    head = f'<b class="fact-value" style="--len:{len(value)}">{e(value)}</b>'
+    if tier:
+        # the rarity sits under the value it rates, not in front of the sentence ("uncommon 8.3 novels")
+        head = f'<div class="fact-head">{head}<em class="tier">{e(entry["tier"])}</em></div>'
+    return (f'<div class="fact" data-fact="{e(entry["id"])}">{head}'
+            f'<span class="fact-line"{style}>{"".join(line)}</span></div>')
 
 
 def _top_list(title: str, rows: list[str]) -> str:
@@ -836,8 +839,8 @@ def card_nerd(K: Claims):
     if not fired:
         return None, "no commits by you in the window"
     shown = fired[:NERD_CARD_FACTS]
-    # one size for every row, from all their words together (with the tier badge's), so the rows stay even
-    size = prose_size(" ".join(f["tier"] + " " + fact_wording(f) for f in shown), *NERD_FACTS_SIZE)
+    # one size for every row, from all their words together, so the rows stay even
+    size = prose_size(" ".join(fact_wording(f) for f in shown), *NERD_FACTS_SIZE)
     rows = "".join(fact_html(K, i, tier=True, size=size) for i in range(len(shown)))
     claude = ", and your Claude Code usage" if any(f["id"] in nerd.CLAUDE_FACTS for f in shown) else ""
     return f'''<p class="say">Nerd stats</p>
