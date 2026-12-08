@@ -321,8 +321,11 @@ def collect(cfg: dict) -> dict:
 
     seen: set[str] = set()          # across the whole run: a commit counts under the first repo listed that has it
 
-    def read_repo(path: Path) -> tuple[dict, list[dict], set[str]]:
-        """One repo's facts, its commits by the person, and the hashes it read. Changes nothing outside."""
+    def read_repo(path: Path, index: int) -> tuple[dict, list[dict], set[str]]:
+        """One repo's facts, its commits by the person, and the hashes it read. Changes nothing outside.
+
+        Each of the person's commits keeps its hash and the repo's index in memory, for moments() only; neither
+        is written to the facts."""
         mine, others = [], collections.Counter()
         coauthors = collections.Counter()
         claude_authored = 0
@@ -342,7 +345,7 @@ def collect(cfg: dict) -> dict:
                     if not CLAUDE_TRAILER_RE.search(f"co-authored-by: {n} <{e}>") and not ident.matches(n, e):
                         coauthors[person_key(n, e)] += 1
                 mine.append({
-                    "t": t, "subject": c["subject"],
+                    "t": t, "subject": c["subject"], "hash": c["hash"], "repo": index,
                     "area": areas.most_common(1)[0][0] if areas else "Other",
                     "touches_tests": areas.get("Tests", 0) > 0,
                     "touches_docs": areas.get("Docs", 0) > 0,
@@ -386,7 +389,7 @@ def collect(cfg: dict) -> dict:
             shared = common_dir(path)
             if shared in seen_dirs:
                 skip(path, "same repository as one listed earlier"); continue
-            repo_fact, mine, hashes = read_repo(path)
+            repo_fact, mine, hashes = read_repo(path, len(repos_out))
         except GitError as exc:        # one unreadable repo is noted and left out; the rest still count
             skip(path, str(exc)); continue
         except OSError:
@@ -415,10 +418,12 @@ def collect(cfg: dict) -> dict:
     if priv["teammates"] == "hidden":
         collab = collections.Counter()
 
-    totals = summarize(all_mine)
+    totals = summarize(all_mine, (start, end))
     clock = clock_facts(all_mine)
     if clock:
         totals["clock"] = clock
+    if all_mine:
+        totals["moments"] = moments(all_mine, start, end)
     ends = [r["loose_ends"] for r in repos_out if "loose_ends" in r]
     return {
         "window": {"start": start.isoformat(), "end": end.isoformat(),
@@ -436,7 +441,102 @@ def collect(cfg: dict) -> dict:
     }
 
 
-def summarize(mine: list[dict]) -> dict:
+def week_counts(mine: list[dict], start: dt.date, end: dt.date) -> dict[str, int]:
+    """Commits per ISO week, keyed by the week's Monday, every week of the window present (0 when empty)."""
+    def monday(d: dt.date) -> dt.date:
+        return d - dt.timedelta(days=d.weekday())
+    weeks: dict[str, int] = {}
+    w = monday(start)
+    while w <= end:
+        weeks[w.isoformat()] = 0
+        w += dt.timedelta(days=7)
+    for m in mine:
+        d = m["t"].date()
+        if start <= d <= end:
+            weeks[monday(d).isoformat()] += 1
+    return weeks
+
+
+# Words a commit hash can start with, for the hex-word fact. moments() tries the longest first, then list order.
+HEX_WORDS = ["c0ffee", "decade", "facade", "decaf", "c0de", "f00d", "beef", "dead", "cafe", "bad", "ace", "fab"]
+LEET_TIMES = ["13:37", "12:34", "11:11"]
+SPECIAL_DAYS = {"new_year": (1, 1), "christmas": (12, 25), "new_years_eve": (12, 31), "pi_day": (3, 14),
+                "may_4th": (5, 4), "halloween": (10, 31)}
+
+
+def moments(mine: list[dict], start: dt.date, end: dt.date) -> dict:
+    """Small facts about when and how the person commits, already reduced to counts, times and flags.
+
+    Times are each commit's own clock (as in `t`). Keys are present only when they can be computed. No hash and
+    no full timestamp is returned: hex_word keeps only the matched word.
+    """
+    if not mine:
+        return {}
+    mine = sorted(mine, key=lambda m: m["t"])
+    n = len(mine)
+    hhmm = lambda t: t.strftime("%H:%M")  # noqa: E731
+    out: dict = {
+        "friday_after_4": sum(m["t"].weekday() == 4 and m["t"].hour >= 16 for m in mine),
+        "lunch": sum(m["t"].hour == 12 for m in mine),
+    }
+    night = [m["t"] for m in mine if m["t"].hour < 5]
+    if night:
+        latest = max(night, key=lambda t: (t.time(), t))
+        out["latest_night"] = {"time": hhmm(latest), "date": latest.date().isoformat()}
+    midnight = [m["t"] for m in mine if m["t"].hour == 0 and m["t"].minute <= 4]
+    if midnight:
+        out["after_midnight"] = hhmm(min(midnight, key=lambda t: (t.time(), t)))
+    clock = {hhmm(m["t"]) for m in mine}
+    leet = next((x for x in LEET_TIMES if x in clock), None)
+    if leet:
+        out["leet"] = leet
+    minutes = collections.Counter(m["t"].minute for m in mine)
+    minute, k = max(minutes.items(), key=lambda kv: (kv[1], -kv[0]))
+    out["minute_mode"] = {"minute": minute, "commits": k, "share": round(k / n, 4)}
+    out["hours_used"] = len({m["t"].hour for m in mine})
+    out["weekdays_used"] = len({m["t"].weekday() for m in mine})
+    out["months_used"] = len({(m["t"].year, m["t"].month) for m in mine})
+    if n > 1:
+        out["fastest_pair_seconds"] = int(min((b["t"] - a["t"]).total_seconds() for a, b in zip(mine, mine[1:])))
+    by_day = collections.Counter(m["t"].date() for m in mine)
+    days = sorted(by_day)
+    if len(days) > 1:
+        # the days with no commit between two active days; the first such break wins a tie
+        gap, back = max((((b - a).days - 1, b) for a, b in zip(days, days[1:])),
+                        key=lambda g: (g[0], -g[1].toordinal()))
+        out["longest_break"] = {"days": gap, "back_on": back.isoformat()}
+    out["busiest_day_ratio"] = round(max(by_day.values()) / (n / len(days)), 1)
+    repos_by_day: dict = collections.defaultdict(set)
+    for m in mine:
+        repos_by_day[m["t"].date()].add(m["repo"])
+    out["max_repos_one_day"] = max(len(r) for r in repos_by_day.values())
+    out["max_files_one_commit"] = max(m["n_files"] for m in mine)
+    out["single_file_share"] = round(sum(m["n_files"] == 1 for m in mine) / n, 4)
+    special: dict[str, str] = {}
+    for d in days:                                   # in date order, so each key keeps its first date
+        keys = [k for k, md in SPECIAL_DAYS.items() if (d.month, d.day) == md]
+        if d.timetuple().tm_yday == 256:
+            keys.append("programmers_day")
+        if d.day == 13 and d.weekday() == 4:
+            keys.append("friday_13th")
+        for key in keys:
+            special.setdefault(key, d.isoformat())
+    if special:
+        out["special_days"] = special
+    if any((m["t"].month, m["t"].day, m["t"].hour, m["t"].minute) == (3, 14, 13, 59) for m in mine):
+        out["pi_time"] = True
+    last = mine[-1]["t"]
+    if (last.month, last.day) == (12, 31) and last.hour >= 23:
+        out["last_of_year"] = {"time": hhmm(last), "date": last.date().isoformat()}
+    word = next((w for w in sorted(HEX_WORDS, key=len, reverse=True)
+                 if any(m["hash"].lower().startswith(w) for m in mine)), None)
+    if word:
+        out["hex_word"] = word
+    return out
+
+
+def summarize(mine: list[dict], window: tuple[dt.date, dt.date] | None = None) -> dict:
+    """Counts for a list of the person's commits; with a window (start, end), commits per week as well."""
     if not mine:
         return {"commits": 0}
     by_month = collections.Counter(m["t"].strftime("%Y-%m") for m in mine)
@@ -477,11 +577,13 @@ def summarize(mine: list[dict]) -> dict:
         "median_files_per_commit": round(float(statistics.median(m["n_files"] for m in mine)), 1),
         "claude_assisted_commits": sum(m["claude"] for m in mine),
         "refs": sorted({r for m in mine for r in m["refs"]}),
+        **({"by_week": week_counts(mine, *window)} if window else {}),
     }
 
 
 def dry_run(cfg: dict) -> dict:
-    plan = {"repos": [], "fields_read": ["hash", "author name/email (for matching only)", "author date",
+    plan = {"repos": [], "fields_read": ["hash (to count each commit once and for the hex-word fact; never kept)",
+                                          "author name/email (for matching only)", "author date",
                                           "subject", "body (for #refs and Co-authored-by only)",
                                           "changed file paths (for areas only)"],
             "never_read": cfgmod.HARD_LIMITS["never_read"]}

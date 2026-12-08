@@ -88,7 +88,7 @@ class TestLooseEndsBranch(unittest.TestCase):
 class TestGitCollector(FixtureCase):
     def test_author_filtering_excludes_teammates(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")
-        self.assertEqual(tp["mine"]["commits"], 9)
+        self.assertEqual(tp["mine"]["commits"], 24)        # 9, plus 15 one-file commits for the nerd-out facts
         self.assertEqual({o["name"]: o["commits"] for o in tp["others"]}, {"Sam Okafor": 2})
         # the teammate's fixed-report engine and its PR #7 must not be credited to the person
         self.assertNotIn(7, tp["mine"]["refs"])
@@ -96,12 +96,13 @@ class TestGitCollector(FixtureCase):
 
     def test_multi_identity_merging(self):
         f = self.git_facts()
-        self.assertEqual(f["totals"]["commits"], 11)
+        self.assertEqual(f["totals"]["commits"], 26)
         only_first = self.git_facts(identity={"names": ["Alex Taylor"], "emails": ["alex@example.com"]})
-        self.assertEqual(only_first["totals"]["commits"], 11 - 4)  # 3 model steps + dark mode used identity 2
+        self.assertEqual(only_first["totals"]["commits"], 26 - 4)  # 3 model steps + dark mode used identity 2
 
     def test_median_files_per_commit(self):
-        # Alex's 11 commits change 1,1,1,1,1,2,1,3,1 (transit-pipeline) and 1,2 (dashboards) files: median 1
+        # Alex's 26 commits change 1,1,1,1,1,2,1,3,1 and fifteen 1s (transit-pipeline) and 1,2 (dashboards)
+        # files: median 1
         self.assertEqual(self.git_facts()["totals"]["median_files_per_commit"], 1.0)
         june = self.git_facts(window={"start": "2026-06-01", "end": "2026-06-30"})
         self.assertEqual(june["totals"]["median_files_per_commit"], 2.0)   # retry (2), schema (1), docs (3)
@@ -109,7 +110,7 @@ class TestGitCollector(FixtureCase):
     def test_docs_touching_counts(self):
         t = self.git_facts()["totals"]
         self.assertEqual(t["commits_touching_docs"], 2)     # docs/loader.md; CHANGELOG/README/ADR
-        self.assertEqual(t["docs_commit_share"], round(2 / 11, 4))
+        self.assertEqual(t["docs_commit_share"], round(2 / 26, 4))
 
     def test_all_files_excluded_counts_as_zero_files(self):
         repos = {"include": [self.fx["unicode"].as_posix()], "exclude": [], "exclude_paths": ["dé/*"]}
@@ -123,15 +124,15 @@ class TestGitCollector(FixtureCase):
 
     def test_date_window(self):
         f = self.git_facts()
-        self.assertEqual(f["totals"]["first_commit"], "2026-01-10")
+        self.assertEqual(f["totals"]["first_commit"], "2026-01-01")     # 00:01 local; Dec 31 20:00 is outside
         self.assertEqual(f["totals"]["last_commit"], "2026-11-20")
         narrow = self.git_facts(window={"start": "2026-03-01", "end": "2026-03-31"})
-        self.assertEqual(narrow["totals"]["commits"], 5)
+        self.assertEqual(narrow["totals"]["commits"], 6)
 
     def test_window_respects_timezone(self):
         # 2025-12-31 20:00 -07:00 is 2026-01-01 03:00 UTC
         utc = self.git_facts(window={"timezone": "UTC"})
-        self.assertEqual(utc["totals"]["commits"], 12)
+        self.assertEqual(utc["totals"]["commits"], 27)
         self.assertEqual(utc["totals"]["first_commit"], "2026-01-01")
 
     def test_excluded_and_non_git_repos_skipped(self):
@@ -155,7 +156,7 @@ class TestGitCollector(FixtureCase):
 
     def test_busiest_and_counts(self):
         t = self.git_facts()["totals"]
-        self.assertEqual(t["busiest_month"], {"month": "2026-03", "commits": 5})
+        self.assertEqual(t["busiest_month"], {"month": "2026-03", "commits": 6})
         self.assertEqual(t["busiest_day"], {"date": "2026-03-03", "commits": 3})
         self.assertEqual(t["claude_assisted_commits"], 1)
         self.assertEqual(t["refs"], [20, 21, 22, 41, 42])
@@ -163,14 +164,14 @@ class TestGitCollector(FixtureCase):
 
     def test_unmerged_branch_commits_are_counted_once(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")
-        self.assertEqual(tp["mine"]["by_month"].get("2026-07"), 1)
+        self.assertEqual(tp["mine"]["by_day"].get("2026-07-01"), 1)
 
     def test_worktrees_and_second_clones_count_once(self):
         fx = self.fx
         inc = [fx["transit"].as_posix(), fx["worktree"].as_posix(), fx["dashboards"].as_posix(),
                fx["clone"].as_posix()]
         f = self.git_facts(repos={"include": inc, "exclude": []})
-        self.assertEqual(f["totals"]["commits"], 11)
+        self.assertEqual(f["totals"]["commits"], 26)
         self.assertEqual(f["claude_authored_commits"], 1)
         self.assertEqual(f["top_collaborators"][0], {"name": "Sam Okafor", "commits": 4})
         self.assertEqual([s["reason"] for s in f["skipped_repos"]], ["same repository as one listed earlier"])
@@ -183,8 +184,8 @@ class TestGitCollector(FixtureCase):
 
     def test_stash_and_notes_are_not_commits(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")
-        self.assertNotIn("2026-08", tp["mine"]["by_month"])
-        self.assertEqual(tp["mine"]["commits"], 9)
+        self.assertNotIn("2026-08-01", tp["mine"]["by_day"])     # the note's and the stash's day
+        self.assertEqual(tp["mine"]["commits"], 24)
 
     def test_repo_with_no_commits_yet(self):
         f = self.git_facts(repos={"include": [self.fx["empty"].as_posix()], "exclude": []})
@@ -250,10 +251,10 @@ class TestGitCollector(FixtureCase):
         self.assertEqual([p["key"] for p in c["parts"]], ["early", "day", "evening", "night"])
         self.assertEqual([(p["start"], p["end"]) for p in c["parts"]], [(5, 9), (9, 17), (17, 21), (21, 5)])
         self.assertEqual(c["parts"][c["top"]]["label"], "Nine-to-fiver")
-        self.assertEqual(c["parts"][1]["commits"], 11)
-        self.assertEqual(c["parts"][1]["share"], 1.0)
-        self.assertEqual(c["top_weekday"], {"day": "Tuesday", "commits": 4})
-        self.assertEqual(c["weekend_share"], round(2 / 11, 4))
+        self.assertEqual(c["parts"][1]["commits"], 25)            # all but the 00:01 commit
+        self.assertEqual(c["parts"][1]["share"], round(25 / 26, 4))
+        self.assertEqual(c["top_weekday"], {"day": "Wednesday", "commits": 7})
+        self.assertEqual(c["weekend_share"], round(6 / 26, 4))
 
     def test_clock_label_is_by_density_not_volume(self):
         import datetime as dt
@@ -275,6 +276,73 @@ class TestGitCollector(FixtureCase):
         self.assertEqual(self.git_facts()["loose_ends"], {
             "repos": 2, "unmerged_branches": 1, "unpushed_commits": 4, "uncommitted_files": 1})
         self.assertNotIn("loose_ends", self.git_facts(privacy={"loose_ends": False}))
+
+    def test_by_week_covers_the_window(self):
+        t = self.git_facts()["totals"]
+        self.assertEqual(len(t["by_week"]), 53)                         # 2026 window: Mon Dec 29 2025 .. Mon Dec 28
+        self.assertEqual(sum(t["by_week"].values()), t["commits"])
+        self.assertEqual(list(t["by_week"]), sorted(t["by_week"]))
+        self.assertEqual((min(t["by_week"]), max(t["by_week"])), ("2025-12-29", "2026-12-28"))
+
+    def test_by_week_non_calendar_window(self):
+        t = self.git_facts(window={"start": "2025-07-01", "end": "2026-06-30", "timezone": "UTC"})["totals"]
+        self.assertEqual(min(t["by_week"]), "2025-06-30")
+        self.assertEqual(sum(t["by_week"].values()), t["commits"])
+
+    def test_moments(self):
+        m = self.git_facts()["totals"]["moments"]
+        self.assertEqual(m["leet"], "13:37")
+        self.assertEqual(m["after_midnight"], "00:01")
+        self.assertEqual(m["fastest_pair_seconds"], 9)
+        self.assertEqual(m["longest_break"], {"days": 23, "back_on": "2026-02-03"})
+        self.assertTrue(m["pi_time"])
+        self.assertEqual(set(m["special_days"]) >= {"new_year", "pi_day", "halloween", "programmers_day"}, True)
+        self.assertEqual(m["special_days"]["programmers_day"], "2026-09-13")
+        self.assertEqual(m["hex_word"], "dead")
+        self.assertEqual(m["friday_after_4"], 1)          # Dark mode, Friday Nov 20 at 16:30
+        self.assertEqual(m["lunch"], 3)                   # model step 2 at 12:00, the Halloween pair at 12:15
+        self.assertEqual(m["max_repos_one_day"], 1)
+        self.assertEqual(m["max_files_one_commit"], 3)
+        self.assertNotIn("last_of_year", m)
+
+    def test_moments_rules(self):
+        import datetime as dt
+        tz = dt.timezone(dt.timedelta(hours=-7))
+
+        def c(when, files=1, repo=0, h="0" * 40):
+            return {"t": dt.datetime.fromisoformat(when).replace(tzinfo=tz), "n_files": files, "repo": repo,
+                    "hash": h}
+        start, end = dt.date(2026, 1, 1), dt.date(2026, 12, 31)
+        self.assertEqual(collect_git.moments([], start, end), {})
+        mine = [c("2026-02-13T02:47:10", h="fab" + "0" * 37), c("2026-02-13T03:10:00", h="beef" + "1" * 36),
+                c("2026-02-14T12:34:00", repo=1, h="c0ffee" + "2" * 34), c("2026-02-14T13:00:00", files=4),
+                c("2026-12-25T10:00:00"), c("2026-12-31T23:59:30")]
+        m = collect_git.moments(mine, start, end)
+        self.assertEqual(m["latest_night"], {"time": "03:10", "date": "2026-02-13"})
+        self.assertNotIn("after_midnight", m)
+        self.assertEqual(m["leet"], "12:34")
+        self.assertEqual(m["hex_word"], "c0ffee")                    # longest first
+        self.assertEqual(m["special_days"], {"friday_13th": "2026-02-13", "christmas": "2026-12-25",
+                                             "new_years_eve": "2026-12-31"})
+        self.assertEqual(m["last_of_year"], {"time": "23:59", "date": "2026-12-31"})
+        self.assertEqual(m["max_repos_one_day"], 2)
+        self.assertEqual(m["max_files_one_commit"], 4)
+        self.assertEqual(m["single_file_share"], round(5 / 6, 4))
+        self.assertEqual(m["busiest_day_ratio"], 1.3)                # busiest 2 over an average of 6 / 4
+        self.assertEqual(m["longest_break"], {"days": 313, "back_on": "2026-12-25"})
+        self.assertEqual((m["hours_used"], m["weekdays_used"], m["months_used"]), (6, 3, 2))
+        self.assertEqual(m["minute_mode"], {"minute": 0, "commits": 2, "share": round(2 / 6, 4)})
+        self.assertEqual(m["fastest_pair_seconds"], 22 * 60 + 50)
+        self.assertNotIn("pi_time", m)
+        one = collect_git.moments([c("2026-02-14T13:00:00", h="1" * 40)], start, end)
+        for key in ("hex_word", "fastest_pair_seconds", "longest_break", "latest_night", "leet", "special_days"):
+            self.assertNotIn(key, one)
+
+    def test_no_hashes_or_timestamps_stored(self):
+        import re
+        text = json.dumps(self.git_facts())
+        self.assertIsNone(re.search(r"\b[0-9a-f]{12,40}\b", text))
+        self.assertIsNone(re.search(r"T\d\d:\d\d:\d\d", text))
 
     def test_repos_are_not_modified(self):
         before = subprocess.run(["git", "-C", str(self.fx["transit"]), "status", "--porcelain"],
@@ -335,7 +403,7 @@ class TestFailuresAreFriendly(FixtureCase):
 
     def test_a_repo_git_cannot_read_is_skipped_not_fatal(self):
         f = self.git_facts(**self.only(self.fx["broken"], self.fx["transit"]))
-        self.assertEqual(f["totals"]["commits"], 9)
+        self.assertEqual(f["totals"]["commits"], 24)
         self.assertEqual(f["skipped_repos"], [{"repo": "broken", "reason": "git could not read it"}])
 
     def test_dubious_ownership_is_a_skip_reason(self):
@@ -460,12 +528,14 @@ class TestFailuresAreFriendly(FixtureCase):
         code, text = self.run_main(out)
         self.assertEqual(code, 0, text)
         line = next(ln for ln in text.splitlines() if ln.startswith("persona:"))
-        # Alex's transit-pipeline commits fall on 7 active days, so the persona is a Hatchling
-        self.assertIn("hatchling (", line)
+        # Alex's transit-pipeline commits fall on 21 active days: steady, in one repo, one file at a time (before
+        # 0.4's fixture commits they fell on 7 days, a Hatchling)
+        self.assertIn("ant (steady, focused, small", line)
         self.assertIn("100% in one repo", line)
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-        self.assertEqual(facts["persona"]["animal"], "hatchling")
-        self.assertEqual(facts["schema_version"], 3)
+        self.assertEqual(facts["persona"]["animal"], "ant")
+        self.assertEqual(facts["persona"]["active_days"], 21)
+        self.assertEqual(facts["schema_version"], 4)
 
     def test_missing_git_is_one_clear_line(self):
         def fail(args):
@@ -491,11 +561,15 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual(f["tokens"]["output_tokens"], 251_000)
         self.assertEqual(f["tokens"]["cache_read_input_tokens"], 3000)
         self.assertEqual(f["longest_session_minutes"], 140)
-        self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.300"})
+        self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.300", "count": 3})
         self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 3},
                                          {"project": "dashboards", "sessions": 1}])
         self.assertEqual([(m["model"], m["share"]) for m in f["models"]],
                          [("claude-opus-5-5", 0.5), ("claude-sonnet-5-5", 0.3), ("claude-haiku-5-5-20261001", 0.2)])
+
+    def test_version_count(self):
+        self.assertGreaterEqual(self.facts()["claude_code_versions"]["count"], 1)
+        self.assertEqual(self.facts()["claude_code_versions"]["count"], 3)    # 2.1.100, 2.1.120, 2.1.300
 
     def test_block_lines_and_resumed_copies_count_once(self):
         # every reply in sessions s1-s3 is written as two lines with one message.id, and s1 was resumed into a
@@ -714,7 +788,7 @@ class TestAutoconfig(FixtureCase):
         self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]),
                                    "--no-card-images", "--no-open"]), 0)
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-        self.assertEqual(facts["git"]["totals"]["commits"], 11)
+        self.assertEqual(facts["git"]["totals"]["commits"], 26)
         self.assertTrue((out / "wrapped.html").is_file())
 
     def test_a_worktree_is_the_same_repo(self):

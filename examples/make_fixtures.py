@@ -38,6 +38,40 @@ def _commit(repo: Path, author: tuple[str, str], date: str, msg: str, files: dic
     _git(repo, "commit", "-q", "-m", msg, env=env)
 
 
+def _commit_with_prefix(repo: Path, author: tuple[str, str], date: str, msg: str, files: dict[str, str],
+                        prefix: str) -> str:
+    """A commit on the checked-out branch whose hash starts with `prefix`, found by trying committer times.
+
+    The author date stays `date`; only the committer time moves (seconds later). The commit object is built and
+    hashed here (about 16**len(prefix) tries, well under a second for four characters), then written once.
+    """
+    import hashlib
+    import datetime as dt
+    for rel, text in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        _git(repo, "add", "--", rel)
+    out = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True,  # noqa: E731
+                                    text=True).stdout.strip()
+    tree, parent = out("write-tree"), out("rev-parse", "HEAD")
+    t = dt.datetime.fromisoformat(date)
+    off = int(t.utcoffset().total_seconds() // 60)
+    zone = f"{'-' if off < 0 else '+'}{abs(off) // 60:02d}{abs(off) % 60:02d}"
+    epoch = int(t.timestamp())
+    who = f"{author[0]} <{author[1]}>"
+    for s in range(1 << 24):
+        body = (f"tree {tree}\nparent {parent}\nauthor {who} {epoch} {zone}\n"
+                f"committer {who} {epoch + s} {zone}\n\n{msg}\n").encode("utf-8")
+        if hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest().startswith(prefix):
+            break
+    sha = subprocess.run(["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"], input=body,
+                         check=True, capture_output=True).stdout.decode().strip()
+    assert sha.startswith(prefix), sha
+    _git(repo, "update-ref", "HEAD", sha, parent)    # HEAD is the branch, so the branch moves; the index matches
+    return sha
+
+
 def _init(repo: Path):
     repo.mkdir(parents=True)
     _git(repo, "init", "-q", "-b", "main")
@@ -109,6 +143,22 @@ def build(root: Path) -> dict:
     _git(tp, "checkout", "-q", "-b", "feature/unfinished")
     _commit(tp, J1, "2026-07-01T09:00:00-07:00", "WIP: incremental loads", {"src/incremental.py": "i=1\n"})
     _git(tp, "checkout", "-q", "main")
+    # small one-file commits through the year, for the nerd-out facts: an active day at least every 23 days (the
+    # one 23-day break is Jan 10 to Feb 3), and moments on the clock and calendar. All on main in this repo, so
+    # the fixture person stays focused, steady and small (an ant).
+    for n, when in enumerate(["2026-01-01T00:01:00-07:00",       # New Year's Day, one minute after midnight
+                              "2026-02-03T11:00:00-07:00",       # back after 23 days off
+                              "2026-03-14T13:59:00-06:00",       # Pi Day at 1:59 pm
+                              "2026-04-06T11:00:00-06:00", "2026-04-27T11:00:00-06:00",
+                              "2026-05-18T11:00:00-06:00", "2026-07-22T11:00:00-06:00",
+                              "2026-08-12T11:00:00-06:00", "2026-09-02T11:00:00-06:00",
+                              "2026-09-13T13:37:00-06:00",       # Programmer's Day (day 256), at 13:37
+                              "2026-09-30T11:00:00-06:00", "2026-10-15T11:00:00-06:00",
+                              "2026-10-31T12:15:00-06:00",       # Halloween lunch, and 9 seconds later:
+                              "2026-10-31T12:15:09-06:00"]):
+        _commit(tp, J1, when, f"Daily check {n + 1}", {"src/daily.py": f"d={n}\n"})
+    # one commit whose hash starts with a hex word ("dead")
+    _commit_with_prefix(tp, J1, "2026-02-17T11:00:00-07:00", "Tidy loader", {"src/daily.py": "d=99\n"}, "dead")
     # a git note and a stash entry, both written as Alex inside the window: neither is a commit of the work
     when = "2026-08-01T09:00:00-07:00"
     _git(tp, "notes", "add", "-m", "reviewed", "HEAD", env=_as(J1, when))

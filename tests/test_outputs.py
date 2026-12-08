@@ -372,7 +372,7 @@ class TestReview(OutputCase):
             self.assertIn(needle, page)
         for needle in ("http://", "<link", "@import", "src=", "<script>alert"):
             self.assertNotIn(needle, page)
-        tampered = page.replace(">12</b>", ">1,200</b>", 1)
+        tampered = page.replace(">27</b>", ">1,200</b>", 1)
         self.assertNotEqual(tampered, page)
         self.assertFalse(verify.verify(tampered, self.facts, self.answers)["ok"])
 

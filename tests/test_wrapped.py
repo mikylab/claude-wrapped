@@ -119,7 +119,7 @@ class WrappedCase(unittest.TestCase):
         p = facts["persona"]
         for sentence in (f"Steady. Your {p['busiest_days']} busiest days (of {p['active_days']}) held 33% of your "
                          "commits. Half or more is bursty.",
-                         "Focused. 83% of your commits were in one repo. 60% or more is focused.",
+                         "Focused. 93% of your commits were in one repo. 60% or more is focused.",
                          "Small. You typically change 1 file per commit. 2 or fewer files is small."):
             self.assertIn(sentence, text)
         self.assertNotIn("just", text)
@@ -151,7 +151,7 @@ class WrappedCase(unittest.TestCase):
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
         text = self.plain(self.card(page, "persona"))
         self.assertIn("Steady, just. Your", text)
-        self.assertIn("Focused. 83%", text)
+        self.assertIn("Focused. 93%", text)
         self.assertNotIn("Small, just.", text)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
@@ -199,9 +199,9 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("The Tester", text)
         self.assertNotIn("Many-armed", text)
         self.assertIn("You: small, steady changes in one repo.", text)
-        self.assertIn("Them: big, bursty changes across many repos, and they love tests (yours: 17%).", text)
+        self.assertIn("Them: big, bursty changes across many repos, and they love tests (yours: 7%).", text)
         claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
-        self.assertIn(("teammate", "persona.teammate.value", "17%"),
+        self.assertIn(("teammate", "persona.teammate.value", "7%"),
                       {(c["card"], c["path"], c["shown"]) for c in claims})
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
@@ -235,8 +235,8 @@ class WrappedCase(unittest.TestCase):
 
     def test_tampered_persona_share_fails_verification(self):
         page, _, facts, answers = self.make()
-        self.assertIn("<b>83%</b>", self.card(page, "persona"))
-        tampered = page.replace("<b>83%</b>", "<b>93%</b>", 1)
+        self.assertIn("<b>93%</b>", self.card(page, "persona"))
+        tampered = page.replace("<b>93%</b>", "<b>83%</b>", 1)
         self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
         tampered = page.replace("<b>60%</b> or more is focused", "<b>70%</b> or more is focused", 1)
         self.assertNotEqual(tampered, page)
@@ -368,7 +368,7 @@ class WrappedCase(unittest.TestCase):
 
     def test_verify_catches_hand_edited_number(self):
         page, _, facts, answers = self.make()
-        tampered = page.replace("12</p>", "1,200</p>", 1)
+        tampered = page.replace("27</p>", "1,200</p>", 1)
         self.assertNotEqual(tampered, page)
         result = verify.verify(tampered, facts, answers)
         self.assertFalse(result["ok"])
