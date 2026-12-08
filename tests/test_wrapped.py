@@ -117,6 +117,19 @@ class WrappedCase(unittest.TestCase):
         page, *_ = self.make(window={"start": "2025-07-01", "end": "2026-06-30", "timezone": "UTC"})
         self.assertIn("2025–26", self.card(page, "intro"))
 
+    def test_graph_is_the_same_size_whatever_the_window_length(self):
+        # the viewBox (so the rendered height and the label's size) must not follow the number of weeks
+        import re
+        boxes = {}
+        for name, start, end in (("year", "2026-01-01", "2026-12-31"), ("13 weeks", "2026-03-01", "2026-05-31"),
+                                 ("3 years", "2024-01-01", "2026-12-31")):
+            page, _, facts, answers = self.make(window={"start": start, "end": end, "timezone": "UTC"})
+            cover = self.card(page, "intro")
+            self.assertIn("Busiest week", cover, name)
+            boxes[name] = re.search(r'<div class="wgraph"><svg viewBox="([^"]+)"', cover).group(1)
+            self.assertTrue(verify.verify(page, facts, answers)["ok"], name)
+        self.assertEqual(len(set(boxes.values())), 1, boxes)
+
     def test_busiest_week_label_is_claimed_and_checked(self):
         import calendar
         import datetime as dt

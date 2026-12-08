@@ -151,6 +151,8 @@ def window_label(K: Claims) -> str:
 LOGO = ('<span class="logo" role="img" aria-label="{/wrapped}"><span class="tok">{</span><span class="tok2">/</span>'
         'wrapped<span class="tok">}</span></span>')
 PLACEHOLDER = re.compile(r"\{(\w+):(\w+)\}")
+GRAPH_WIDTH = 264      # the year graph's viewBox width, whatever the window's length
+MONTH_GAP = 14         # the least room between two month initials under it (viewBox units)
 
 
 def year_tag(K: Claims) -> str:
@@ -170,22 +172,27 @@ def week_graph(K: Claims) -> str:
     keys = sorted(weeks)
     monday = peak_week(weeks)
     top = weeks[monday]
-    pitch, bar_w = 5, 3.8
-    head, tall, foot = 14, 54, 12                   # label band, bars, month initials (viewBox units)
-    width = len(keys) * pitch - (pitch - bar_w)
+    # a fixed viewBox, so the graph's height and the label's size are the same for 13 weeks or 3 years; the bars
+    # share its width, each 76% of its slot, the last one ending at the right edge
+    width, (head, tall, foot) = GRAPH_WIDTH, (14, 54, 12)    # label band, bars, month initials (viewBox units)
+    pitch = width / (len(keys) - 0.24)
+    bar_w = pitch * 0.76
     start, end = dt.date.fromisoformat(K.get("window.start")), dt.date.fromisoformat(K.get("window.end"))
-    rects, months = [], []
+    rects, months, last_x = [], [], None
     for i, k in enumerate(keys):
         h = max(1.5, tall * weeks[k] / top)          # a week with no commits is a stub, so the year keeps its shape
         cls = ' class="peak"' if k == monday else ""
-        rects.append(f'<rect{cls} x="{i * pitch:.1f}" y="{head + tall - h:.1f}" width="{bar_w}" '
-                     f'height="{h:.1f}" rx="1"/>')
+        rects.append(f'<rect{cls} x="{i * pitch:.2f}" y="{head + tall - h:.1f}" width="{bar_w:.2f}" '
+                     f'height="{h:.1f}" rx="{min(1, bar_w / 3):.2f}"/>')
         d = dt.date.fromisoformat(k)
         for off in range(7):                         # the initial sits under the week holding the month's 1st
             day = d + dt.timedelta(days=off)
-            if day.day == 1 and start <= day <= end:
-                months.append(f'<text class="m" x="{i * pitch + bar_w / 2:.1f}" y="{head + tall + foot - 2}" '
+            x = i * pitch + bar_w / 2
+            # over a long window the months crowd together, so an initial too close to the last one is left out
+            if day.day == 1 and start <= day <= end and (last_x is None or x - last_x >= MONTH_GAP):
+                months.append(f'<text class="m" x="{x:.1f}" y="{head + tall + foot - 2}" '
                               f'text-anchor="middle">{calendar.month_abbr[day.month][0]}</text>')
+                last_x = x
     i = keys.index(monday)
     # the label runs right from the bar, or left of it near the end of the year, so it stays inside the graph
     x, anchor = (i * pitch, "start") if i < len(keys) * 0.6 else (i * pitch + bar_w, "end")
