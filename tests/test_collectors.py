@@ -405,7 +405,7 @@ class TestFailuresAreFriendly(FixtureCase):
 
     def test_run_reports_config_problems_in_one_line(self):
         cases = {
-            "bad-theme": (self.good_toml().replace('theme = "ember"', 'theme = "pink"'), "brand.theme"),
+            "bad-theme": (self.good_toml().replace('theme = "editor"', 'theme = "pink"'), "brand.theme"),
             "bad-toml": (self.good_toml() + "\n[[[\n", "wrapped.toml"),
             "no-identity": (self.good_toml().replace('names = ["Alex Taylor", "ataylor"]', "names = []"), "identity"),
             "bad-date": (self.good_toml().replace('start = "2026-01-01"', 'start = "2026-13-01"'), "window"),
@@ -645,6 +645,35 @@ class TestConfig(unittest.TestCase):
         self.assertNotIn("names", config.DEFAULTS["teammates"])
         # an older settings file that still has it loads as before
         config.load(None, overrides={"teammates": {"names": ["Sam Okafor"]}}, user_config=None)
+
+    def test_default_theme_is_editor(self):
+        cfg = config.load(None, user_config=None)
+        self.assertEqual(config.brand_roles(cfg)["panel"], "#111A33")
+
+    def test_old_theme_names_load(self):
+        for old, new in {"ember": "editor", "terminal": "editor", "neon": "editor", "forest": "graphite"}.items():
+            cfg = config.load(None, overrides={"brand": {"theme": old}}, user_config=None)
+            self.assertEqual(cfg["brand"]["theme"], new)
+            self.assertEqual(config.brand_roles(cfg), config.PALETTES[new])
+
+    def test_overrides_map_to_roles(self):
+        cfg = config.load(None, overrides={"brand": {"theme": "ember", "primary": "#FF0000", "accent": "#00FF00",
+                                                     "ink": "#000000", "paper": "#FFFFFF"}}, user_config=None)
+        r = config.brand_roles(cfg)
+        self.assertEqual((r["highlight"], r["tok"], r["edge"], r["panel"], r["text"]),
+                         ("#FF0000", "#00FF00", "#00FF00", "#000000", "#FFFFFF"))
+
+    def test_low_contrast_override_warns_and_is_kept(self):
+        import build_wrapped
+        pal = build_wrapped.palette({**config.PALETTES["editor"], "text": "#121B34"})
+        self.assertEqual(pal["roles"]["text"], "#121B34")
+        self.assertTrue(any("contrast" in w and "text" in w for w in pal["warnings"]))
+        self.assertEqual(build_wrapped.palette(config.PALETTES["editor"])["warnings"], [])
+
+    def test_every_palette_has_every_role(self):
+        self.assertEqual(set(config.PALETTES), {"editor", "foil", "blueprint", "graphite"})
+        for name, p in config.PALETTES.items():
+            self.assertLessEqual({"edge", "panel", "text", "tok", "tok2", "highlight", "muted", "tag", "tagfg"}, set(p))
 
     def test_never_read(self):
         for name in (".env", ".env.local", "prod.env", "id_rsa", "aws_credentials", "server.key"):

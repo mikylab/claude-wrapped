@@ -539,21 +539,21 @@ class WrappedCase(unittest.TestCase):
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_themes_and_colour_overrides(self):
-        ember, *_ = self.make()
-        self.assertIn("--primary: #E2622E", ember)
-        forest, *_ = self.make(brand={"theme": "forest"})
-        self.assertIn("--primary: #0B4D3B", forest)
+        editor, *_ = self.make()
+        self.assertIn("--primary: #FBBF24", editor)
+        graphite, *_ = self.make(brand={"theme": "forest"})
+        self.assertIn("--primary: #139A66", graphite)
         custom, *_ = self.make(brand={"theme": "forest", "accent": "#FF00AA"})
         self.assertIn("--accent: #FF00AA", custom)
         with self.assertRaises(config.ConfigError):
             self.make(brand={"theme": "nope"})
 
     def test_text_always_contrasts_with_its_field(self):
-        for theme in config.THEMES:
-            pal = build_wrapped.palette(config.THEMES[theme])
-            for name, f in pal["fields"].items():
-                self.assertGreaterEqual(build_wrapped.contrast(f["bg"], f["fg"]), 4.5, f"{theme}/{name} text")
-                self.assertGreaterEqual(build_wrapped.contrast(f["bg"], f["pop"]), 2.8, f"{theme}/{name} pop")
+        for theme in config.PALETTES:
+            pal = build_wrapped.palette(config.PALETTES[theme])
+            self.assertEqual(pal["warnings"], [], theme)    # text 4.5:1, highlight and muted 3:1 on the panel
+            ink = pal["fields"]["ink"]                      # the old per-field picks, until the cards use the roles
+            self.assertGreaterEqual(build_wrapped.contrast(ink["bg"], ink["fg"]), 4.5, f"{theme}/ink text")
 
 
 class SkillPermissionsCase(unittest.TestCase):

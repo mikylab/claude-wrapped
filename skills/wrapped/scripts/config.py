@@ -66,7 +66,7 @@ DEFAULTS: dict = {
     },
     "review": {"paper": "Letter"},     # Letter | A4
     # theme picks the palette; primary/accent/ink/paper override single colours of it when set
-    "brand": {"theme": "ember", "primary": "", "accent": "", "ink": "", "paper": "",
+    "brand": {"theme": "editor", "primary": "", "accent": "", "ink": "", "paper": "",
               "font": "Inter", "display_font": "", "logo": ""},
     "video": {"seconds": 30, "music": True, "seed": 2026,
               # the highlights; cards that were skipped drop out and the rest share the time
@@ -84,22 +84,46 @@ PRESETS: dict[str, dict] = {
 # Older names that still load. "open" was a third level identical to "standard" and was removed in 0.2.
 PRESET_ALIASES = {"open": "standard"}
 
-THEMES: dict[str, dict] = {
-    # warm orange family with a violet contrast field; the default, made for Claude Code users
-    "ember":    {"primary": "#E2622E", "accent": "#5B3DF5", "ink": "#1B1614", "paper": "#F6EDE0"},
-    # deep green and gold
-    "forest":   {"primary": "#0B4D3B", "accent": "#E3B23C", "ink": "#06241C", "paper": "#FBF4E2"},
-    # terminal: phosphor green on near-black with a magenta contrast field
-    "terminal": {"primary": "#17C964", "accent": "#F31260", "ink": "#0C0F0D", "paper": "#EAF7EE"},
-    # high-contrast pop: hot pink and electric blue
-    "neon":     {"primary": "#FF3D8B", "accent": "#2D5BFF", "ink": "#140A1F", "paper": "#FFF1F6"},
+# Fixed colour roles per palette: edge (card frame), panel (card background), text, tok/tok2 (logo braces/slash),
+# highlight (the one thing a card points at), muted (every other bar), tag/tagfg (year tag).
+# Values are the spec's, except highlight and muted on the light palettes, darkened so they reach 3:1 on the panel.
+PALETTES: dict[str, dict[str, str]] = {
+    "editor": {
+        "edge": "linear-gradient(135deg, #A78BFA, #5EEAD4, #FBBF24)", "panel": "#111A33", "text": "#E6ECFA",
+        "tok": "#A78BFA", "tok2": "#5EEAD4", "highlight": "#FBBF24", "muted": "#5B6B8C",
+        "tag": "#FBBF24", "tagfg": "#111A33",
+    },
+    "foil": {
+        "edge": "linear-gradient(135deg, #C9B8FF, #FFC4E1, #FFE9A8, #BFF3DF, #B8D8FF)", "panel": "#D6ECFB",
+        "text": "#13294B", "tok": "#7A5AF8", "tok2": "#E8A317", "highlight": "#A67B1F", "muted": "#6C84A0",
+        "tag": "#13294B", "tagfg": "#FFFFFF",
+    },
+    "blueprint": {
+        "edge": "#2747F5", "panel": "#F7F9FF", "text": "#0E1A4D", "tok": "#2747F5", "tok2": "#FF6B4A",
+        "highlight": "#EA5F44", "muted": "#818CB6", "tag": "#2747F5", "tagfg": "#FFFFFF", "grid": "1",
+    },
+    "graphite": {
+        "edge": "#23272F", "panel": "#EEF3EF", "text": "#1B1F27", "tok": "#14A06B", "tok2": "#7A5AF8",
+        "highlight": "#139A66", "muted": "#818B87", "tag": "#23272F", "tagfg": "#7CF0B8",
+    },
 }
+# Older theme names that still load
+THEME_ALIASES = {"ember": "editor", "terminal": "editor", "neon": "editor", "forest": "graphite"}
 
 
-def brand_colors(cfg: dict) -> dict:
-    """Theme colours with any single-colour overrides applied."""
+def brand_roles(cfg: dict) -> dict[str, str]:
+    """The theme's colour roles with any single-colour overrides applied."""
     b = cfg["brand"]
-    return {k: (b.get(k) or THEMES[b["theme"]][k]) for k in ("primary", "accent", "ink", "paper")}
+    roles = dict(PALETTES[THEME_ALIASES.get(b["theme"], b["theme"])])
+    if b.get("primary"):
+        roles["highlight"] = b["primary"]
+    if b.get("accent"):
+        roles["tok"] = roles["edge"] = b["accent"]
+    if b.get("ink"):
+        roles["panel"] = b["ink"]
+    if b.get("paper"):
+        roles["text"] = b["paper"]
+    return roles
 
 
 AUDIENCE_PRESET = {"manager": "standard", "committee": "standard", "team": "standard", "social": "strict"}
@@ -161,6 +185,7 @@ def load(project_config: str | Path | None = None, overrides: dict | None = None
     cfg = deep_merge(cfg, explicit)        # explicit per-setting overrides beat the preset
     cfg["privacy"]["preset"] = preset
     validate(cfg)
+    cfg["brand"]["theme"] = THEME_ALIASES.get(cfg["brand"]["theme"], cfg["brand"]["theme"])
     cfg["hard_limits"] = copy.deepcopy(HARD_LIMITS)  # always re-attached, cannot be overridden
     return cfg
 
@@ -177,8 +202,8 @@ def validate(cfg: dict) -> None:
             re.compile(p)
         except re.error as e:
             raise ConfigError(f"bad redact pattern {p!r}: {e}") from e
-    if cfg["brand"]["theme"] not in THEMES:
-        raise ConfigError(f"brand.theme must be one of {sorted(THEMES)}, got {cfg['brand']['theme']!r}")
+    if cfg["brand"]["theme"] not in PALETTES and cfg["brand"]["theme"] not in THEME_ALIASES:
+        raise ConfigError(f"brand.theme must be one of {sorted(PALETTES)}, got {cfg['brand']['theme']!r}")
     for k in ("primary", "accent", "ink", "paper"):
         if cfg["brand"][k] and not re.fullmatch(r"#[0-9A-Fa-f]{6}", cfg["brand"][k]):
             raise ConfigError(f"brand.{k} must be a #RRGGBB colour (or empty to use the theme)")

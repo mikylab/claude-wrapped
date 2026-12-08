@@ -349,7 +349,7 @@ def build(cfg: dict, facts: dict, answers: dict, md: str) -> str:
     """The whole review as one self-contained HTML page that verify.verify() accepts."""
     K = Claims(facts, answers)
     K.card = "cover"                      # the cover sits outside any checked section; its claims are dropped below
-    pal = palette(cfgmod.brand_colors(cfg))
+    pal = palette(cfgmod.brand_roles(cfg))
     b = pal["base"]
     ink = pal["fields"]["ink"]
     paper, height = PAPER[cfg["review"]["paper"]]

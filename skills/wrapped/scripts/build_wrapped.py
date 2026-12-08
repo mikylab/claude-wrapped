@@ -80,18 +80,31 @@ def contrast(a: str, b: str) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
-def palette(base: dict) -> dict:
+def palette(roles: dict) -> dict:
+    """The colour roles, the four base colours the cards and the review still read (until the cards move to the
+    roles), and warnings for any role too hard to read on the panel. A hard-to-read colour is kept, not changed."""
+    base = {"primary": roles["highlight"], "accent": roles["tok"], "ink": roles["panel"], "paper": roles["text"]}
+    warnings = []
+    for role, need in (("text", 4.5), ("highlight", 3), ("muted", 3)):
+        ratio = contrast(roles["panel"], roles[role])
+        if ratio < need:
+            warnings.append(f"colour {role} {roles[role]} on panel {roles['panel']} has contrast {ratio:.1f}:1, "
+                            f"below the {need:g}:1 wanted; kept as set")
+    return {"roles": roles, "base": base, "warnings": warnings, **_fields(base)}
+
+
+def _fields(base: dict) -> dict:
     primary, accent, ink, paper = (base[k] for k in ("primary", "accent", "ink", "paper"))
     fields = {}
     for name, bg in base.items():
         fg = max((paper, ink), key=lambda c: contrast(bg, c))
         # highlight colour for display-size type: the brand colour that stands out most on this field,
         # else the other neutral, else the text colour
-        brand = max((c for c in (accent, primary) if c != bg), key=lambda c: contrast(bg, c))
+        brand = max((c for c in (accent, primary) if c != bg) or (bg,), key=lambda c: contrast(bg, c))
         other = ink if fg == paper else paper
         pop = brand if contrast(bg, brand) >= 3 else other if contrast(bg, other) >= 2.8 else fg
         fields[name] = {"bg": bg, "fg": fg, "pop": pop}
-    return {"base": base, "fields": fields, "stage": mix(ink, "#000000", 0.45)}
+    return {"fields": fields, "stage": mix(ink, "#000000", 0.45)}
 
 
 # ---------- helpers ----------
@@ -705,7 +718,7 @@ TITLES = {
 
 def build(cfg: dict, facts: dict, answers: dict) -> tuple[str, list[dict]]:
     K = Claims(facts, answers)
-    pal = palette(cfgmod.brand_colors(cfg))
+    pal = palette(cfgmod.brand_roles(cfg))
     sections, report = [], []
     for key in cfg["outputs"]["cards"]:
         K.card = key

@@ -177,7 +177,7 @@ exclude_paths = []
 # preset = "standard"        # strict | standard; uncomment (or /wrapped configure strict) to choose it yourself
 
 [brand]
-theme = "ember"              # ember | forest | terminal | neon
+theme = "editor"   # editor | foil | blueprint | graphite
 '''
 
 

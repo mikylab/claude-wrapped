@@ -69,12 +69,12 @@ cards = ["intro", "total", "projects", "genres", "busiest_month", "clock", "stre
 paper = "Letter"             # Letter | A4, the page size of the Year in Review PDF
 
 [brand]
-theme = "ember"              # ember (orange + violet, default) | forest (green + gold) | terminal | neon
-# Override single colours of the theme (#RRGGBB). Text colours are picked automatically for contrast.
-# primary = "#E2622E"
-# accent  = "#5B3DF5"
-# ink     = "#1B1614"        # the dark field
-# paper   = "#F6EDE0"        # the light field
+theme = "editor"   # editor (default) | foil | blueprint | graphite; old names ember, terminal, neon, forest still load
+# Override single colours of the theme (#RRGGBB). A colour that is hard to read is kept, with a warning.
+# primary = "#FBBF24"        # the highlight: the one thing each card points at
+# accent  = "#A78BFA"        # the logo braces, and the card frame as a solid colour
+# ink     = "#111A33"        # the card background
+# paper   = "#E6ECFA"        # the text
 font    = "Inter"            # body font if installed; falls back to the system font
 display_font = ""            # big type; empty = heavy condensed system font
 logo    = ""                 # not used in 0.2
