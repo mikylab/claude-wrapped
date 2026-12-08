@@ -14,6 +14,7 @@ import datetime as dt
 RARITY = {"legendary": 100, "rare": 70, "uncommon": 40, "common": 10}
 
 # Thresholds (the spec's table; tune here)
+MIN_COMMITS_FOR_SHARES = 20           # surgical, minute_mode and cowritten say nothing about a handful of commits
 FRIDAY_CUTOFF_HOUR = 16
 FRIDAY_MIN_COMMITS = 5
 FASTEST_PAIR_MAX_SECONDS = 30
@@ -192,12 +193,13 @@ def _git_facts(git: dict) -> dict[str, dict]:
         out["after_midnight"] = {"values": {"time": m["after_midnight"]}}
     if m.get("max_files_one_commit", 0) >= BIGGEST_COMMIT_MIN_FILES:
         out["biggest_commit"] = {"values": {"files": m["max_files_one_commit"]}}
-    if m.get("single_file_share", 0) >= SURGICAL_MIN_SHARE:
+    shares_ok = t["commits"] >= MIN_COMMITS_FOR_SHARES
+    if shares_ok and m.get("single_file_share", 0) >= SURGICAL_MIN_SHARE:
         out["surgical"] = {"values": {"share": m["single_file_share"]}}
     if t.get("commits_touching_docs") == 0 and t.get("commits", 0) >= NO_DOCS_MIN_COMMITS:
         out["no_docs"] = {"values": {"docs": 0, "commits": t["commits"]}}
     mm = m.get("minute_mode")
-    if mm and mm["minute"] >= MINUTE_MODE_FROM and mm["share"] >= MINUTE_MODE_MIN_FACTOR / 60 - 1e-9:
+    if shares_ok and mm and mm["minute"] >= MINUTE_MODE_FROM and mm["share"] >= MINUTE_MODE_MIN_FACTOR / 60 - 1e-9:
         out["minute_mode"] = {"values": {"minute": mm["minute"], "share": mm["share"]}}
     if m.get("hours_used", 0) >= CLOCK_COMPLETE_MIN_HOURS:
         out["clock_complete"] = {"values": {"hours": m["hours_used"], "total": HOURS_IN_DAY}}
@@ -236,7 +238,7 @@ def _claude_facts(git: dict, claude: dict) -> dict[str, dict]:
     if versions >= VERSIONS_MIN:
         out["versions"] = {"values": {"count": versions}}
     commits, assisted = t.get("commits", 0), t.get("claude_assisted_commits", 0)
-    if commits and assisted / commits >= COWRITTEN_MIN_SHARE:
+    if commits >= MIN_COMMITS_FOR_SHARES and assisted / commits >= COWRITTEN_MIN_SHARE:
         out["cowritten"] = {"values": {"share": round(assisted / commits, 4), "assisted": assisted,
                                        "commits": commits}}
     models = [x for x in claude.get("models") or [] if not str(x.get("model", "")).startswith("<")]

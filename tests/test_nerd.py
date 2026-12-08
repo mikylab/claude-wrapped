@@ -1,4 +1,5 @@
 """The nerd-fact pool (nerd.py): every fact fires at its threshold and not just below it. Synthetic facts only."""
+import datetime as dt
 import json
 import re
 import sys
@@ -48,6 +49,28 @@ class TestPool(unittest.TestCase):
 
     def test_no_commits_no_facts(self):
         self.assertEqual(nerd.choose({"totals": {"commits": 0}}, None), [])
+
+    def test_one_ordinary_commit_fires_only_binary(self):
+        import collect_git
+        when = dt.datetime(2026, 6, 10, 10, 55, tzinfo=dt.timezone.utc)   # a Wednesday, no special day
+        mine = [{"t": when, "n_files": 1, "repo": 0, "hash": "1" * 40}]
+        m = collect_git.moments(mine, dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        g = git_with(commits=1, active_days=1, moments=m, busiest_day={"date": "2026-06-10", "commits": 1},
+                     by_month={"2026-06": 1}, longest_streak_days=1, peak_hour=10, claude_assisted_commits=1,
+                     commits_touching_docs=0)
+        self.assertEqual(ids(g, claude_with(models=[{"model": "a", "share": 0.5}, {"model": "b", "share": 0.5}])),
+                         ["binary"])
+
+    def test_share_facts_need_enough_commits(self):
+        n = nerd.MIN_COMMITS_FOR_SHARES
+        self.assertEqual(n, 20)
+        m = {"single_file_share": 1.0, "minute_mode": {"minute": 55, "commits": n, "share": 1.0}}
+        for fid in ("surgical", "minute_mode", "cowritten"):
+            with self.subTest(fact=fid):
+                self.assertIsNotNone(fact(fid, git_with(commits=n, moments=m, claude_assisted_commits=n),
+                                          claude_with()))
+                self.assertIsNone(fact(fid, git_with(commits=n - 1, moments=m, claude_assisted_commits=n - 1),
+                                       claude_with()))
 
     def test_older_facts_without_moments(self):
         self.assertEqual(ids({"totals": {"commits": 5}}), ["binary"])
