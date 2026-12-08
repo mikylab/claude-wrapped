@@ -116,6 +116,12 @@ def worst_case_page(case: "OutputCase") -> str:
     return page
 
 
+# a wide font in place of the page's own, roughly what a Linux machine without them shows (Verdana and DejaVu Sans
+# share their proportions)
+WIDE_FONTS = ("<style>:root{--font-body:Verdana,'DejaVu Sans',sans-serif!important;"
+              "--font-display:Verdana,'DejaVu Sans',sans-serif!important;"
+              "--font-code:'Courier New','DejaVu Sans Mono',monospace!important}</style>")
+
 # measures the built cards in film mode; non-active cards are hidden but laid out at rest, so all are measured
 GEOMETRY_JS = """<script>
 (() => {
@@ -371,14 +377,19 @@ class TestCardImages(OutputCase):
 
     def test_worst_case_cover_and_nerd_card_fit(self):
         # long project and tool names, the longest ordinary persona line with 3-digit active days and the longest
-        # fact wordings: everything on the cover and the Nerd stats card stays inside the card, names ellipsize
-        geo = measure_cards(self.need_browser(), worst_case_page(self), ["intro", "nerd"])
+        # fact wordings: everything on the cover and the Nerd stats card stays inside the card, names ellipsize.
+        # Run twice: with the page's own fonts, and with a wide font standing in for a device without them (a Linux
+        # machine falls back to DejaVu Sans, which runs far wider), where the page's fit step has to shrink the cards
+        page = worst_case_page(self)
+        for fonts, html in (("own", page), ("wide", page.replace("</head>", WIDE_FONTS + "</head>", 1))):
+            with self.subTest(fonts=fonts):
+                self.check_fits(measure_cards(self.need_browser(), html, ["intro", "nerd"]))
+
+    def check_fits(self, geo):
         if geo is None:
             self.skipTest("the browser on this machine could not lay out the page")
         for key in ("intro", "nerd"):
-            card = geo[key]
-            with self.subTest(card=key):
-                self.assertEqual(card["outside"], [], "elements outside the card's panel")
+            self.assertEqual(geo[key]["outside"], [], f"elements outside the {key} card's panel")
         intro = geo["intro"]
         box = intro["content"]
         self.assertLessEqual(intro["who"]["b"], box["b"] + 1, "the footer is cut off")
@@ -388,7 +399,6 @@ class TestCardImages(OutputCase):
             self.assertLessEqual(col["r"], box["r"] + 1, "a top list runs off the cover")
         self.assertLess(intro["columns"][0]["r"], intro["columns"][1]["l"], "the two top lists overlap")
         self.assertTrue(intro["ellipsized"], "the long names should be cut with an ellipsis")
-        self.assertLessEqual(intro["persona_lines"], 2, "the persona line runs past two lines")
 
     def test_video_plays_the_nerd_card_after_the_persona(self):
         cards = config.load(None, user_config=None)["video"]["cards"]

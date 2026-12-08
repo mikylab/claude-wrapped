@@ -251,6 +251,9 @@ body {
 /* ---------- the cover: {/wrapped}, persona window, year graph, key stats, tops, one nerd fact, name ---------- */
 /* spare height (short top lists, no persona) is shared out between the rows, not pooled above the name */
 .card[data-card="intro"] .card-body { padding: 5.4cqw 5.6cqw 4.6cqw; gap: 3.3cqw; justify-content: space-between; }
+/* if a device's fonts run wider than ours, the page script lowers --fit until the cover (or the Nerd stats card)
+   fits its panel; zoom reflows the text, so it wraps less as it shrinks, instead of being cut off at the bottom */
+.card[data-card="intro"] .card-body > *, .card[data-card="nerd"] .card-body > * { zoom: var(--fit, 1); }
 .logo-row { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-code); }
 .logo { font-size: 10cqw; font-weight: 700; letter-spacing: -.04em; white-space: nowrap; line-height: 1; }
 .tok { color: var(--tok); }
@@ -274,7 +277,7 @@ body {
 .wcap { font-size: 3.4cqw; opacity: .8; margin-top: 1cqw !important; }
 .kstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4cqw; }
 .kstats b { display: block; font-family: var(--font-display); font-stretch: 75%; font-weight: 800; font-size: 8.8cqw;
-  line-height: .95; font-variant-numeric: tabular-nums; }
+  line-height: .95; font-variant-numeric: tabular-nums; margin-bottom: .8cqw; }   /* room for a "p" in "5 pm" */
 .kstats span { font-size: 3.5cqw; opacity: .78; }
 /* minmax(0, 1fr) and min-width: 0 all the way down, so a long name is cut with an ellipsis instead of widening
    its column (a 1fr track never shrinks below its longest unbreakable name) */
@@ -607,12 +610,24 @@ repos as of today. Counts only.</p></div></section><section class="card" data-ca
   });
 
   // one-line names: shrink until they fit, whatever font the device has
-  const fitAll = () => document.querySelectorAll(".fit").forEach((el) => {
+  const fitNames = () => document.querySelectorAll(".fit").forEach((el) => {
     el.style.fontSize = el.dataset.size || (el.dataset.size = el.style.fontSize);
     for (let i = 0; i < 30 && el.scrollWidth > el.clientWidth + 1; i++) {
       el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + "px";
     }
   });
+  // the cover and the Nerd stats card: if this device's fonts make them taller than their panel, scale their
+  // contents down a step at a time until they fit, so nothing is ever cut off at the bottom (not below 60%)
+  const fitCards = () => document.querySelectorAll('.card[data-card="intro"] .card-body, .card[data-card="nerd"] .card-body')
+    .forEach((body) => {
+      let fit = 1;
+      body.style.setProperty("--fit", fit);
+      while (fit > 0.6 && body.scrollHeight > body.clientHeight + 1) {
+        fit = Math.round((fit - 0.02) * 100) / 100;
+        body.style.setProperty("--fit", fit);
+      }
+    });
+  const fitAll = () => { fitNames(); fitCards(); };
   // Film mode (wrapped.html?film=1): one full-bleed card, no chrome, and time set from outside.
   //   &cards=a,b   only these cards, in this order      &per=3   seconds each card is shown
   //   &t=1.5       open at this time                    &square=1  lay the card out for a square frame
