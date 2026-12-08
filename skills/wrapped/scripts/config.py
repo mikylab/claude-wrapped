@@ -61,7 +61,7 @@ DEFAULTS: dict = {
         "cards": [
             "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
             "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
-            "tracklist", "persona", "teammate", "summary",
+            "tracklist", "persona", "teammate", "nerd", "summary",
         ],
     },
     "review": {"paper": "Letter"},     # Letter | A4
@@ -71,7 +71,7 @@ DEFAULTS: dict = {
     "video": {"seconds": 30, "music": True, "seed": 2026,
               # the highlights; cards that were skipped drop out and the rest share the time
               "cards": ["intro", "total", "projects", "genres", "busiest_month", "clock", "claude", "instruments",
-                        "persona", "teammate", "summary"]},
+                        "persona", "nerd", "teammate", "summary"]},
 }
 
 PRESETS: dict[str, dict] = {

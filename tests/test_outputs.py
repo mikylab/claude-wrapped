@@ -249,8 +249,30 @@ class TestCardImages(OutputCase):
     def test_card_keys_come_from_the_page(self):
         import export_cards
         keys = export_cards.card_keys(self.page)
-        self.assertEqual(len(keys), 21)
+        self.assertEqual(len(keys), 22)
         self.assertEqual(keys[:2], ["intro", "total"])
+        self.assertEqual(keys[-2:], ["nerd", "summary"])
+
+    def test_video_plays_the_nerd_card_after_the_persona(self):
+        cards = config.load(None, user_config=None)["video"]["cards"]
+        self.assertEqual(cards[cards.index("persona") + 1], "nerd")
+
+    def test_run_prints_the_cover_fact(self):
+        import contextlib
+        import io
+        import run
+        out = self.tmp / "run nerd"
+        out.mkdir()
+        shutil.copy(self.fx["config"], out / "wrapped.toml")
+        shutil.copy(self.out / "answers.json", out / "answers.json")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]),
+                             "--no-card-images", "--no-open"])
+        self.assertEqual(code, 0, buf.getvalue())
+        facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
+        lines = [ln for ln in buf.getvalue().splitlines() if ln.startswith("nerd:")]
+        self.assertEqual(lines, [f'nerd:     {facts["nerd"][0]["id"]} ({len(facts["nerd"])} facts fired)'])
 
     def test_deck_script_keys_motion_and_empty_deck(self):
         script = self.page.split("<script>")[-1]

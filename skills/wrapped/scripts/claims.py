@@ -65,6 +65,17 @@ def _model(model_id) -> str:
     return re.sub(r"-\d{8}$", "", re.sub(r"^claude-", "", str(model_id)))
 
 
+def peak_week(by_week: dict) -> str:
+    """The Monday of the week with the most commits (a tie goes to the earlier week), from {monday: commits}."""
+    best = None
+    for monday in sorted(by_week):
+        if best is None or by_week[monday] > by_week[best]:
+            best = monday
+    if best is None:
+        raise ValueError("no weeks")
+    return best
+
+
 FORMATTERS = {
     "duration": _duration,
     "model": _model,
@@ -84,6 +95,8 @@ FORMATTERS = {
     "year_short": lambda v: f"{_date(v).year % 100:02d}",
     "clock": _clock,
     "binary": lambda v: format(int(v), "b"),
+    # the busiest week's Monday as "Mar 16", from the whole {monday: commits} map, so the label's date is checked
+    "peak_week": lambda v: f"{calendar.month_abbr[_date(peak_week(v)).month]} {_date(peak_week(v)).day}",
 }
 
 

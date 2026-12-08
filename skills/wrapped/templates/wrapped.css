@@ -233,6 +233,59 @@ body {
 .stats.single .stat span { font-size: 5.6cqw; }
 .stat.wide b { font-size: 13cqw; text-transform: uppercase; }
 
+/* ---------- the cover: {/wrapped}, persona window, year graph, key stats, tops, one nerd fact, name ---------- */
+/* spare height (short top lists, no persona) is shared out between the rows, not pooled above the name */
+.card[data-card="intro"] .card-body { padding: 5.4cqw 5.6cqw 4.6cqw; gap: 3.3cqw; justify-content: space-between; }
+.logo-row { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-code); }
+.logo { font-size: 10cqw; font-weight: 700; letter-spacing: -.04em; white-space: nowrap; line-height: 1; }
+.tok { color: var(--tok); }
+.tok2 { color: var(--tok2); }
+.year-tag { font-size: 4.2cqw; font-weight: 700; background: var(--tag); color: var(--tagfg); border-radius: 1.8cqw;
+  padding: .7cqw 2.2cqw; }
+/* the persona window is always white with navy type, whatever the palette */
+.pwin { background: #FFFFFF; color: #13294B; border-radius: 4.4cqw; display: flex; align-items: center;
+  gap: 1cqw; padding: 2cqw 4cqw 2cqw 1cqw;
+  box-shadow: 0 0 0 .3cqw color-mix(in srgb, var(--text) 12%, transparent); }   /* an edge on near-white panels */
+.pwin-art { width: 33%; flex: none; }
+.pwin-art svg { display: block; width: 100%; height: auto; }
+.pwin-name { font-family: var(--font-display); font-stretch: 75%; font-weight: 800; font-size: 7.4cqw; line-height: .95; }
+.pwin-line { font-size: 3.8cqw; font-weight: 550; line-height: 1.3; margin-top: 1.6cqw !important; }
+.wgraph svg { display: block; width: 100%; height: auto; overflow: visible; }
+.wgraph rect { fill: var(--muted); }
+.wgraph rect.peak { fill: var(--highlight); }
+.wgraph text { fill: var(--text); font-family: var(--font-body); font-weight: 600; font-size: 8px; }
+.wgraph .m { opacity: .6; }
+.wgraph .lbl { font-weight: 750; font-size: 9px; }
+.wcap { font-size: 3.4cqw; opacity: .8; margin-top: 1cqw !important; }
+.kstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4cqw; }
+.kstats b { display: block; font-family: var(--font-display); font-stretch: 75%; font-weight: 800; font-size: 8.8cqw;
+  line-height: .95; font-variant-numeric: tabular-nums; }
+.kstats span { font-size: 3.5cqw; opacity: .78; }
+.tops { display: grid; grid-template-columns: 1fr 1fr; gap: 4cqw; font-size: 3.9cqw; }
+.tops h3 { margin: 0 0 .8cqw; font-size: 3.5cqw; font-weight: 650; opacity: .72; }
+.tops ol { list-style: none; margin: 0; padding: 0; }
+.tops li { display: flex; line-height: 1.45; font-weight: 650; white-space: nowrap; min-width: 0; }
+.tops .n { flex: none; width: 1.3em; opacity: .5; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tops .t { overflow: hidden; text-overflow: ellipsis; }
+.cover-fact { border-top: .3cqw dashed color-mix(in srgb, var(--text) 30%, transparent); padding-top: 3cqw; }
+.fact { display: flex; align-items: baseline; gap: 3cqw; }
+.fact-value { font-family: var(--font-display); font-stretch: 75%; font-weight: 800; color: var(--highlight);
+  white-space: nowrap; line-height: .95; font-size: clamp(5cqw, calc(52cqw / var(--len)), 8.8cqw); }
+.fact-line { font-size: 3.7cqw; line-height: 1.35; }
+.fact-line .v { white-space: nowrap; }
+.who { display: flex; justify-content: space-between; gap: 4cqw; font-size: 3.6cqw; opacity: .8; }
+
+/* ---------- nerd stats: the top facts, one per row, the cover's first ---------- */
+.facts { display: flex; flex-direction: column; justify-content: space-evenly; flex: 1; min-height: 0;
+  margin: 4cqw 0 4cqw !important; }
+.facts .fact { display: grid; grid-template-columns: 27cqw 1fr; column-gap: 3.5cqw; align-items: baseline;
+  padding: 2.8cqw 0; border-top: .3cqw dashed color-mix(in srgb, var(--text) 26%, transparent); }
+.facts .fact:first-child { border-top: 0; }
+.facts .fact-value { font-size: clamp(5cqw, calc(50cqw / var(--len)), 9cqw); }
+.facts .fact-line { font-size: 3.8cqw; }
+.tier { font-style: normal; font-family: var(--font-code); font-size: 2.7cqw; text-transform: uppercase;
+  letter-spacing: .05em; opacity: .65; margin-right: 1.6cqw; }
+
 /* ---------- chrome: progress + buttons ---------- */
 .progress {
   position: fixed;

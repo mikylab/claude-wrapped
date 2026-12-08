@@ -9,17 +9,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import calendar
 import datetime as dt
 import html
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfgmod  # noqa: E402
 import art  # noqa: E402
+import nerd  # noqa: E402
 import persona as personamod  # noqa: E402
-from claims import Claims  # noqa: E402
+from claims import Claims, peak_week  # noqa: E402
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
 DISPLAY_STACK = '"Bahnschrift", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif'
@@ -144,19 +147,120 @@ def window_label(K: Claims) -> str:
 
 # ---------- cards: each returns (html, None) or (None, reason skipped) ----------
 
+# the {/wrapped} mark: braces in --tok, the slash in --tok2, the word in --text; read aloud as one word
+LOGO = ('<span class="logo" role="img" aria-label="{/wrapped}"><span class="tok">{</span><span class="tok2">/</span>'
+        'wrapped<span class="tok">}</span></span>')
+PLACEHOLDER = re.compile(r"\{(\w+):(\w+)\}")
+
+
+def year_tag(K: Claims) -> str:
+    """The window's year, or its start and end years ("2025–26") when it spans two."""
+    start = K.show("window.start", "year")
+    if str(K.get("window.start"))[:4] == str(K.get("window.end"))[:4]:
+        return start
+    return f'{start}–{K.show("window.end", "year_short")}'
+
+
+def week_graph(K: Claims) -> str:
+    """One bar per week of the window in --muted, the busiest week in --highlight and labelled above it, month
+    initials under the bars and a caption with the year. Empty when there are no weekly counts (older facts)."""
+    weeks = K.get("git.totals.by_week", default={}) or {}
+    if not weeks or not max(weeks.values(), default=0):
+        return ""
+    keys = sorted(weeks)
+    monday = peak_week(weeks)
+    top = weeks[monday]
+    pitch, bar_w = 5, 3.8
+    head, tall, foot = 14, 54, 12                   # label band, bars, month initials (viewBox units)
+    width = len(keys) * pitch - (pitch - bar_w)
+    start, end = dt.date.fromisoformat(K.get("window.start")), dt.date.fromisoformat(K.get("window.end"))
+    rects, months = [], []
+    for i, k in enumerate(keys):
+        h = max(1.5, tall * weeks[k] / top)          # a week with no commits is a stub, so the year keeps its shape
+        cls = ' class="peak"' if k == monday else ""
+        rects.append(f'<rect{cls} x="{i * pitch:.1f}" y="{head + tall - h:.1f}" width="{bar_w}" '
+                     f'height="{h:.1f}" rx="1"/>')
+        d = dt.date.fromisoformat(k)
+        for off in range(7):                         # the initial sits under the week holding the month's 1st
+            day = d + dt.timedelta(days=off)
+            if day.day == 1 and start <= day <= end:
+                months.append(f'<text class="m" x="{i * pitch + bar_w / 2:.1f}" y="{head + tall + foot - 2}" '
+                              f'text-anchor="middle">{calendar.month_abbr[day.month][0]}</text>')
+    i = keys.index(monday)
+    # the label runs right from the bar, or left of it near the end of the year, so it stays inside the graph
+    x, anchor = (i * pitch, "start") if i < len(keys) * 0.6 else (i * pitch + bar_w, "end")
+    label = (f'<text class="lbl" x="{x:.1f}" y="{head - 4}" text-anchor="{anchor}">Busiest week, '
+             f'{K.show("git.totals.by_week", "peak_week")}: {K.show(f"git.totals.by_week.{monday}")}</text>')
+    when = window_label(K)
+    caption = f"Commits each week of {when}" if len(when) <= 4 else f"Commits each week, {when}"
+    return (f'<div class="wgraph"><svg viewBox="0 0 {width:.1f} {head + tall + foot}" aria-hidden="true">'
+            f'{"".join(rects)}{"".join(months)}{label}</svg><p class="wcap">{caption}</p></div>')
+
+
+def fact_html(K: Claims, i: int, tier: bool = False) -> str:
+    """facts["nerd"][i] as its short value (the highlight) and its line; every placeholder is a claim."""
+    entry = K.get(f"nerd.{i}")
+    _, (vkey, vfmt), template = nerd.template(entry)
+    value = K.show(f"nerd.{i}.values.{vkey}", vfmt)
+    line, last = [], 0
+    for m in PLACEHOLDER.finditer(template):
+        line.append(e(template[last:m.start()]))
+        line.append(f'<span class="v">{e(K.show(f"nerd.{i}.values.{m.group(1)}", m.group(2)))}</span>')
+        last = m.end()
+    line.append(e(template[last:]))
+    badge = f'<em class="tier">{e(entry["tier"])}</em>' if tier else ""
+    return (f'<div class="fact" data-fact="{e(entry["id"])}"><b class="fact-value" style="--len:{len(value)}">'
+            f'{e(value)}</b><span class="fact-line">{badge}{"".join(line)}</span></div>')
+
+
+def _top_list(title: str, rows: list[str]) -> str:
+    items = "".join(f'<li><span class="n" data-ordinal>{rank}</span><span class="t">{name}</span></li>'
+                    for rank, name in enumerate(rows, 1))
+    return f'<div><h3>{title}</h3><ol>{items}</ol></div>' if rows else ""
+
+
 def card_intro(K: Claims):
-    words = K.show("person.name", "text").split() if K.has("person.name") else ["Your", "year"]
-    longest = max(len(w) for w in words)
-    poster = "<br>".join(e(w) for w in words)
-    role = ", ".join(K.show(f"person.{k}", "text") for k in ("role", "team") if K.has(f"person.{k}"))
-    label = window_label(K)
-    if len(label) <= 4:   # a calendar year gets poster treatment; a custom range stays as a sentence
-        when = f'<p class="say push">Wrapped</p><p class="mega quiet" style="--size:{size_for(label, 46, 170)}">{label}</p>'
-    else:
-        when = f'<p class="say push">Wrapped<br>{label}</p>'
-    return f'''<h1 class="poster pop" style="--size:{size_for("x" * longest, 34, 150)}">{poster}</h1>
-{when}
-<p class="fine" style="margin-top:3cqw">{e(role) + ". " if role else ""}Your year in git.</p>''', None
+    parts = [f'<div class="logo-row">{LOGO}<span class="year-tag">{year_tag(K)}</span></div>']
+    if K.has("persona.animal"):
+        p = K.get("persona")
+        days = ""
+        if p["animal"] != personamod.HATCHLING[0] and K.has("git.totals.active_days"):  # a hatchling's line has them
+            days = (f' {K.show("git.totals.active_days")} active '
+                    f'{plural(K.get("git.totals.active_days"), "day")}.')
+        parts.append(f'<div class="pwin"><div class="pwin-art">{_figure(p)}</div><div class="pwin-text">'
+                     f'<p class="pwin-name">{e(p["word"])} {e(p["noun"])}</p>'
+                     f'<p class="pwin-line">{persona_line(K, p)}{days}</p></div></div>')
+    graph = week_graph(K)
+    if graph:
+        parts.append(graph)
+    stats = []
+    if K.has("git.totals.commits"):
+        stats.append((K.show("git.totals.commits"), plural(K.get("git.totals.commits"), "commit")))
+    if K.has("claude.sessions"):
+        stats.append((K.show("claude.sessions"), "Claude " + plural(K.get("claude.sessions"), "session")))
+    elif K.has("git.totals.active_days"):
+        stats.append((K.show("git.totals.active_days"), "active " + plural(K.get("git.totals.active_days"), "day")))
+    if K.has("git.totals.commits") and K.get("git.totals.peak_hour") is not None:
+        stats.append((K.show("git.totals.peak_hour", "hour12"), "peak hour"))
+    if stats:
+        parts.append('<div class="kstats">' + "".join(f'<div><b>{v}</b><span>{label}</span></div>'
+                                                      for v, label in stats) + '</div>')
+    repos = [i for i, r in enumerate(K.get("git.repos", default=[])) if r["mine"]["commits"]][:5]
+    projects = [e(K.show(f"git.repos.{i}.label", "text")) for i in repos]
+    if K.get("claude.top_tools", default=[]):
+        right = _top_list("Top tools", [e(K.show(f"claude.top_tools.{i}.tool", "text"))
+                                        for i in range(len(K.get("claude.top_tools")[:5]))])
+    else:   # Claude usage off: what you worked in, instead of what you asked Claude to run
+        right = _top_list("Top areas", [e(K.show(f"git.totals.areas.{i}.area", "text"))
+                                        for i in range(len(K.get("git.totals.areas", default=[])[:5]))])
+    if projects or right:
+        parts.append(f'<div class="tops">{_top_list("Top projects", projects)}{right}</div>')
+    if K.has("nerd.0.id"):
+        parts.append(f'<div class="cover-fact">{fact_html(K, 0)}</div>')
+    name = e(K.show("person.name", "text")) if K.has("person.name") else ""
+    role = next((e(K.show(f"person.{k}", "text")) for k in ("role", "team") if K.has(f"person.{k}")), "")
+    parts.append(f'<div class="who"><span>{name}</span><span>{role}</span></div>')
+    return "\n".join(parts), None
 
 
 def card_total(K: Claims):
@@ -594,18 +698,21 @@ def _style_line(style: dict) -> str:
     return f'{words[0][0].upper()}{words[0][1:]}, {words[1]}, {words[2]}.'
 
 
+def persona_line(K: Claims, p: dict) -> str:
+    """The persona in one line (escaped HTML), shared by the persona card and the cover."""
+    if p["animal"] == personamod.CAT[0]:
+        return e(CAT_LINE)
+    if p["animal"] == personamod.HATCHLING[0]:
+        days = K.get("git.totals.active_days")
+        return f'Just hatched: {K.show("git.totals.active_days")} active {plural(days, "day")}.'
+    return e(_style_line(p["style"]))
+
+
 def card_persona(K: Claims):
     if (why := _no_persona(K)) is not None:
         return None, why
     p = K.get("persona")
-    s = p["style"]
-    if p["animal"] == personamod.CAT[0]:
-        why = e(CAT_LINE)
-    elif p["animal"] == personamod.HATCHLING[0]:
-        days = K.get("git.totals.active_days")
-        why = f'Just hatched: {K.show("git.totals.active_days")} active {plural(days, "day")}.'
-    else:
-        why = e(_style_line(s))
+    why = persona_line(K, p)
     inner = f'''<p class="holo-top"><span>{e(TIME_TAG[p["part"]])}</span><span>{K.show("window.end", "year")}</span></p>
 {_title(p["word"], p["noun"], 10.7, 149)}
 <p class="holo-why">{why}</p>
@@ -684,8 +791,26 @@ def card_summary(K: Claims):
 <p class="fine push">{window_label(K)}. Your commits only.</p>''', None
 
 
+NERD_CARD_FACTS = 5
+
+
+def card_nerd(K: Claims):
+    if "nerd" not in K.data["facts"]:
+        return None, "no nerd facts in facts.json (rerun to add them)"
+    fired = K.get("nerd") or []
+    if not fired:
+        return None, "no commits by you in the window"
+    shown = fired[:NERD_CARD_FACTS]
+    rows = "".join(fact_html(K, i, tier=True) for i in range(len(shown)))
+    claude = ", and your Claude Code usage" if any(f["id"] in nerd.CLAUDE_FACTS for f in shown) else ""
+    return f'''<p class="say">Nerd stats</p>
+<p class="fine" style="margin-top:2cqw">The rarest true things about your year, rarest first.</p>
+<div class="facts">{rows}</div>
+<p class="fine push">Picked from the times and counts of your commits{claude}. Never what was in them.</p>''', None
+
+
 CARDS = {
-    "intro": card_intro, "total": card_total, "projects": card_projects, "genres": card_genres,
+    "intro": card_intro, "nerd": card_nerd, "total": card_total, "projects": card_projects, "genres": card_genres,
     "busiest_month": card_busiest_month, "glow_up": card_glow_up, "quality": card_quality, "claude": card_claude,
     "collaborator": card_collaborator, "biggest_hit": card_biggest_hit, "tracklist": card_tracklist,
     "persona": card_persona, "teammate": card_teammate, "summary": card_summary,
@@ -693,7 +818,7 @@ CARDS = {
     "tokens": card_tokens, "unreleased": card_unreleased, "setup": card_setup,
 }
 TITLES = {
-    "intro": "Intro", "total": "Total commits", "projects": "Top projects", "genres": "Top languages",
+    "intro": "Cover", "nerd": "Nerd stats", "total": "Total commits", "projects": "Top projects", "genres": "Top languages",
     "busiest_month": "Busiest month", "glow_up": "Before and after", "quality": "Testing", "claude": "You and Claude",
     "collaborator": "Top collaborator", "biggest_hit": "Biggest ship", "tracklist": "Commit log",
     "persona": "Persona", "teammate": "Ideal teammate", "summary": "Summary",
