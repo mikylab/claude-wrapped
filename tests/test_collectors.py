@@ -97,11 +97,11 @@ class TestGitCollector(FixtureCase):
     def test_multi_identity_merging(self):
         f = self.git_facts()
         self.assertEqual(f["totals"]["commits"], 11)
-        only_first = self.git_facts(identity={"names": ["Jordan Lee"], "emails": ["jordan@example.com"]})
+        only_first = self.git_facts(identity={"names": ["Alex Taylor"], "emails": ["alex@example.com"]})
         self.assertEqual(only_first["totals"]["commits"], 11 - 4)  # 3 model steps + dark mode used identity 2
 
     def test_median_files_per_commit(self):
-        # Jordan's 11 commits change 1,1,1,1,1,2,1,3,1 (transit-pipeline) and 1,2 (dashboards) files: median 1
+        # Alex's 11 commits change 1,1,1,1,1,2,1,3,1 (transit-pipeline) and 1,2 (dashboards) files: median 1
         self.assertEqual(self.git_facts()["totals"]["median_files_per_commit"], 1.0)
         june = self.git_facts(window={"start": "2026-06-01", "end": "2026-06-30"})
         self.assertEqual(june["totals"]["median_files_per_commit"], 2.0)   # retry (2), schema (1), docs (3)
@@ -118,7 +118,7 @@ class TestGitCollector(FixtureCase):
         self.assertEqual(f["totals"]["median_files_per_commit"], 0.0)
 
     def test_identity_match_by_email_only(self):
-        f = self.git_facts(identity={"names": [], "emails": ["JLEE@users.noreply.example.com"]})
+        f = self.git_facts(identity={"names": [], "emails": ["ATAYLOR@users.noreply.example.com"]})
         self.assertEqual(f["totals"]["commits"], 4)
 
     def test_date_window(self):
@@ -212,7 +212,7 @@ class TestGitCollector(FixtureCase):
     def test_redaction_of_subjects(self):
         tp = self.repo(self.git_facts(), "transit-pipeline")
         text = json.dumps(tp["subjects"])
-        self.assertNotIn("jordan@example.com", text)
+        self.assertNotIn("alex@example.com", text)
         self.assertIn("[redacted]", text)
 
     def test_loose_ends_ignore_env_and_excluded_paths(self):
@@ -391,7 +391,7 @@ class TestFailuresAreFriendly(FixtureCase):
 
     def good_toml(self) -> str:
         import autoconfig
-        return autoconfig.render_toml({"name": "Jordan Lee", "names": ["Jordan Lee", "jlee"], "emails": [],
+        return autoconfig.render_toml({"name": "Alex Taylor", "names": ["Alex Taylor", "ataylor"], "emails": [],
                                        "repos": [self.fx["transit"].as_posix()], "start": "2026-01-01",
                                        "end": "2026-12-31"})
 
@@ -407,7 +407,7 @@ class TestFailuresAreFriendly(FixtureCase):
         cases = {
             "bad-theme": (self.good_toml().replace('theme = "ember"', 'theme = "pink"'), "brand.theme"),
             "bad-toml": (self.good_toml() + "\n[[[\n", "wrapped.toml"),
-            "no-identity": (self.good_toml().replace('names = ["Jordan Lee", "jlee"]', "names = []"), "identity"),
+            "no-identity": (self.good_toml().replace('names = ["Alex Taylor", "ataylor"]', "names = []"), "identity"),
             "bad-date": (self.good_toml().replace('start = "2026-01-01"', 'start = "2026-13-01"'), "window"),
             "bad-zone": (self.good_toml().replace('timezone = "commit"', 'timezone = "Mars/Olympus_Mons"'),
                          "tzdata"),
@@ -460,7 +460,7 @@ class TestFailuresAreFriendly(FixtureCase):
         code, text = self.run_main(out)
         self.assertEqual(code, 0, text)
         line = next(ln for ln in text.splitlines() if ln.startswith("persona:"))
-        # Jordan's transit-pipeline commits fall on 7 active days, so the persona is a Hatchling
+        # Alex's transit-pipeline commits fall on 7 active days, so the persona is a Hatchling
         self.assertIn("hatchling (", line)
         self.assertIn("100% in one repo", line)
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
@@ -680,7 +680,7 @@ class TestAutoconfig(FixtureCase):
         # the generated settings file loads, and the whole pipeline runs from it
         out = self.tmp / "auto-out"
         out.mkdir()
-        d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee")
+        d.update(names=["Alex Taylor", "ataylor"], emails=[], name="Alex Taylor")
         (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
         self.assertEqual(run.main(["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]),
                                    "--no-card-images", "--no-open"]), 0)
@@ -706,7 +706,7 @@ class TestAutoconfig(FixtureCase):
         out = self.tmp / "open out é"
         out.mkdir()
         d = autoconfig.detect(self.tmp / "no-home")
-        d.update(names=["Jordan Lee", "jlee"], emails=[], name="Jordan Lee",
+        d.update(names=["Alex Taylor", "ataylor"], emails=[], name="Alex Taylor",
                  repos=[str(self.fx["transit"])], start="2026-01-01", end="2026-12-31")
         (out / "wrapped.toml").write_text(autoconfig.render_toml(d), encoding="utf-8")
         link = (out / "wrapped.html").resolve().as_uri()

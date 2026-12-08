@@ -529,7 +529,7 @@ class WrappedCase(unittest.TestCase):
         page, *_ = self.make(privacy={"preset": "open"})
         for needle in ("http://", "https://", "<link", "@import", "src="):
             self.assertNotIn(needle, page)
-        for s in make_fixtures.SECRETS + ["jordan@example.com", "sam@example.com"]:
+        for s in make_fixtures.SECRETS + ["alex@example.com", "sam@example.com"]:
             self.assertNotIn(s, page)
 
     def test_html_is_escaped(self):

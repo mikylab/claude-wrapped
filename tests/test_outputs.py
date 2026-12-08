@@ -367,7 +367,7 @@ class TestReview(OutputCase):
         result = verify.verify(page, self.facts, self.answers)
         self.assertEqual(result["problems"], [])
         self.assertGreater(result["claims"], 8)
-        for needle in ("By the numbers", "Jordan Lee", "Data Engineer", "transit-pipeline", "size: Letter",
+        for needle in ("By the numbers", "Alex Taylor", "Data Engineer", "transit-pipeline", "size: Letter",
                        "co-written with Claude", "Claude Code sessions"):
             self.assertIn(needle, page)
         for needle in ("http://", "<link", "@import", "src=", "<script>alert"):

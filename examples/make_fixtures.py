@@ -13,8 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-PERSON = {"name": "Jordan Lee", "emails": ["jordan@example.com", "jlee@users.noreply.example.com"],
-          "names": ["Jordan Lee", "jlee"]}
+PERSON = {"name": "Alex Taylor", "emails": ["alex@example.com", "ataylor@users.noreply.example.com"],
+          "names": ["Alex Taylor", "ataylor"]}
 TEAMMATE = ("Sam Okafor", "sam@example.com")
 OUTSIDER = ("Riley Park", "riley@example.com")
 
@@ -76,7 +76,7 @@ def build(root: Path) -> dict:
     J1 = (PERSON["names"][0], PERSON["emails"][0])   # identity 1
     J2 = (PERSON["names"][1], PERSON["emails"][1])   # identity 2
 
-    # --- transit-pipeline: Jordan + teammate, the attribution trap ---
+    # --- transit-pipeline: Alex + teammate, the attribution trap ---
     tp = root / "repos" / "transit-pipeline"
     _init(tp)
     _commit(tp, J1, "2025-12-20T10:00:00-07:00", "Prototype loader (before window)", {"src/load.py": "x=1\n"})
@@ -89,7 +89,7 @@ def build(root: Path) -> dict:
     for i, (f, body) in enumerate([("sql/stops.sql", "select 1;\n"), ("tests/test_load.py", "def test(): pass\n"),
                                     ("sql/routes.sql", "select 2;\n")]):
         _commit(tp, J2, f"2026-03-03T1{i}:00:00-07:00", f"Model step {i} (#{20 + i})", {f: body})
-    _commit(tp, J1, "2026-03-04T09:00:00-07:00", "Document loader; contact jordan@example.com",
+    _commit(tp, J1, "2026-03-04T09:00:00-07:00", "Document loader; contact alex@example.com",
             {"docs/loader.md": "# Loader\n"})
     _commit(tp, J1, "2026-06-01T14:00:00-07:00",
             "Add retry logic (#42)\n\nFixes #41\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
@@ -105,11 +105,11 @@ def build(root: Path) -> dict:
     _commit(tp, J1, "2026-06-10T09:00:00-07:00", "Add changelog, readme, ADR",
             {"CHANGELOG.md": (tp / "CHANGELOG.md").read_text(), "README.md": (tp / "README.md").read_text(),
              "docs/adr/0001-use-sql-models.md": (tp / "docs/adr/0001-use-sql-models.md").read_text()})
-    # unmerged branch with one of Jordan's commits
+    # unmerged branch with one of Alex's commits
     _git(tp, "checkout", "-q", "-b", "feature/unfinished")
     _commit(tp, J1, "2026-07-01T09:00:00-07:00", "WIP: incremental loads", {"src/incremental.py": "i=1\n"})
     _git(tp, "checkout", "-q", "main")
-    # a git note and a stash entry, both written as Jordan inside the window: neither is a commit of the work
+    # a git note and a stash entry, both written as Alex inside the window: neither is a commit of the work
     when = "2026-08-01T09:00:00-07:00"
     _git(tp, "notes", "add", "-m", "reviewed", "HEAD", env=_as(J1, when))
     stash = subprocess.run(["git", "-C", str(tp), "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m",
@@ -122,7 +122,7 @@ def build(root: Path) -> dict:
     (tp / "data").mkdir()
     (tp / "data" / "placeholder.txt").write_text("folder the person excluded\n", encoding="utf-8")
 
-    # --- dashboards: mostly Jordan ---
+    # --- dashboards: mostly Alex ---
     db = root / "repos" / "dashboards"
     _init(db)
     _commit(db, J1, "2026-03-15T10:00:00-06:00", "Ridership dashboard", {"web/index.html": "<p>hi</p>\n"})
@@ -154,7 +154,7 @@ def build(root: Path) -> dict:
     rp = lambda p: p.as_posix()  # noqa: E731
     cfg_path.write_text(f'''# Fictional example config
 [person]
-name = "Jordan Lee"
+name = "Alex Taylor"
 role = "Data Engineer"
 team = "Analytics"
 audience = "manager"

@@ -45,7 +45,7 @@ class SettingsCase(unittest.TestCase):
         return out
 
     def rendered(self) -> str:
-        return autoconfig.render_toml({"name": "Jordan Lee", "names": ["Jordan Lee"], "emails": ["jordan@example.com"],
+        return autoconfig.render_toml({"name": "Alex Taylor", "names": ["Alex Taylor"], "emails": ["alex@example.com"],
                                        "repos": [self.fx["transit"].as_posix(), self.fx["dashboards"].as_posix()],
                                        "start": "2026-01-01", "end": "2026-12-31"})
 
