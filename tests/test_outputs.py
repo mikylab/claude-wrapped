@@ -55,6 +55,122 @@ class OutputCase(unittest.TestCase):
         return self.browser
 
 
+LONG_NAMES = ["customer-analytics-warehouse-migration", "enterprise-dashboards-and-reporting",
+              "transit-pipeline-orchestration-service", "machine-learning-feature-store-v2",
+              "infrastructure-terraform-modules-shared"]
+LONG_TOOLS = ["plugin_playwright_browser-automation-server (MCP)", "playwright-browser (MCP)", "atlassian-confluence (MCP)", "TodoWrite",
+              "NotebookEdit"]
+
+
+def longest_facts() -> list[dict]:
+    """Every fact, longest wording (value plus line) first, from synthetic aggregates that fire nearly every fact,
+    with the longest film and a long, unbroken tool name."""
+    import re
+    import claims
+    import nerd
+    m = {"hex_word": "c0ffee", "leet": "12:34", "latest_night": {"time": "04:47", "date": "2026-10-13"},
+         "special_days": {"pi_day": "2026-03-14", "christmas": "2026-12-25", "programmers_day": "2026-09-13",
+                          "may_4th": "2026-05-04", "friday_13th": "2026-03-13", "halloween": "2026-10-31"},
+         "pi_time": True, "friday_after_4": 3131, "fastest_pair_seconds": 29,
+         "longest_break": {"days": 223, "back_on": "2026-09-30"}, "busiest_day_ratio": 4.0, "months_used": 12,
+         "lunch": 4747, "after_midnight": "00:04", "max_files_one_commit": 14714, "single_file_share": 0.6161,
+         "minute_mode": {"minute": 55, "commits": 999, "share": 0.3}, "hours_used": 22, "weekdays_used": 7,
+         "max_repos_one_day": 14, "last_of_year": {"time": "23:59", "date": "2026-12-31"}}
+    git = {"window": {"start": "2026-01-01", "end": "2026-12-31"},
+           "totals": {"commits": 9999, "active_days": 248, "moments": m, "commits_touching_docs": 0,
+                      "busiest_day": {"date": "2026-09-30", "commits": 388}, "longest_streak_days": 123,
+                      "by_month": {"2026-02": 300, "2026-09": 700}, "peak_hour": 9, "claude_assisted_commits": 3800}}
+    claude = {"sessions": 2120, "longest_sitting": {"active_minutes": 1342, "gap_minutes": 30},
+              "claude_code_versions": {"count": 140}, "peak_hour": 16,
+              "models": [{"model": f"claude-opus-{i}", "share": 0.2} for i in range(5)],
+              "top_tools": [{"tool": LONG_TOOLS[0], "uses": 48120}], "tokens": {"output_tokens": 384_000_000},
+              "tokens_human": {"unit": "novels", "count": 3200.5, "tokens_per_novel": 120000}}
+
+    def wording(entry):
+        _, (vkey, vfmt), template = nerd.template(entry)
+        fill = lambda x: claims.FORMATTERS[x.group(2)](entry["values"][x.group(1)])  # noqa: E731
+        return claims.FORMATTERS[vfmt](entry["values"][vkey]) + " " + re.sub(r"\{(\w+):(\w+)\}", fill, template)
+
+    return sorted(nerd.choose(git, claude), key=lambda f: -len(wording(f)))
+
+
+def worst_case_page(case: "OutputCase") -> str:
+    import copy
+    f = copy.deepcopy(case.facts)
+    repos = f["git"]["repos"]
+    while len(repos) < len(LONG_NAMES):
+        repos.append(copy.deepcopy(repos[-1]))
+    for r, label in zip(repos, LONG_NAMES):
+        r["label"] = label
+        r["mine"]["commits"] = max(r["mine"]["commits"], 1)
+    # the longest persona title and the longest ordinary line, plus 3-digit active days
+    f["persona"].update({"animal": "ant", "word": "Feast-or-famine", "noun": "Pipeline Builder",
+                         "style": {"rhythm": "steady", "range": "focused", "size": "small"}})
+    f["git"]["totals"]["active_days"] = 248
+    f["claude"]["top_tools"] = [{"tool": t, "uses": 900 - i} for i, t in enumerate(LONG_TOOLS)]
+    # the cover shows the longest wording; the Nerd stats card also gets the facts with long text values
+    ranked = longest_facts()
+    long_text = [x for x in ranked[1:] if x["id"] in ("bash_runs", "longest_session")]
+    f["nerd"] = ranked[:1] + long_text + [x for x in ranked[1:] if x not in long_text]
+    page, _ = build_wrapped.build(case.cfg, f, case.answers)
+    return page
+
+
+# measures the built cards in film mode; non-active cards are hidden but laid out at rest, so all are measured
+GEOMETRY_JS = """<script>
+(() => {
+  const box = (el) => { const b = el.getBoundingClientRect(); return {l: b.left, t: b.top, r: b.right, b: b.bottom}; };
+  const out = {};
+  document.querySelectorAll(".card").forEach((card) => {
+    const body = card.querySelector(".card-body"), pad = box(body), cs = getComputedStyle(body);
+    const content = {l: pad.l + parseFloat(cs.paddingLeft), t: pad.t + parseFloat(cs.paddingTop),
+                     r: pad.r - parseFloat(cs.paddingRight), b: pad.b - parseFloat(cs.paddingBottom)};
+    const outside = [];
+    body.querySelectorAll("*").forEach((el) => {
+      if (el.closest("svg") && el.tagName.toLowerCase() !== "svg") return;
+      const b = box(el);
+      if (b.r - b.l === 0 && b.b - b.t === 0) return;
+      if (b.l < pad.l - 1 || b.r > pad.r + 1 || b.t < pad.t - 1 || b.b > pad.b + 1)
+        outside.push(el.className.baseVal === undefined ? (el.className || el.tagName) : el.tagName);
+    });
+    const g = {panel: pad, content, outside};
+    const who = card.querySelector(".who");
+    if (who) g.who = box(who);
+    g.columns = [...card.querySelectorAll(".tops > div")].map(box);
+    g.ellipsized = [...card.querySelectorAll(".tops .t")].some((t) => t.scrollWidth > t.clientWidth + 1);
+    const line = card.querySelector(".pwin-line");
+    if (line) g.persona_lines = Math.round(line.getBoundingClientRect().height / parseFloat(getComputedStyle(line).lineHeight));
+    out[card.dataset.card] = g;
+  });
+  const pre = document.createElement("pre");
+  pre.id = "geom";
+  pre.textContent = JSON.stringify(out);
+  document.body.appendChild(pre);
+})();
+</script>"""
+
+
+def measure_cards(chrome: str, page: str, keys: list[str]) -> dict | None:
+    """Lay the page out at 1080x1920 in headless Chrome's film mode and return each card's geometry."""
+    import html
+    import re
+    import subprocess
+    head, _, tail = page.rpartition("</body>")
+    with tempfile.TemporaryDirectory(prefix="wrapped-geom-", ignore_cleanup_errors=True) as tmp:
+        src, dump = Path(tmp) / "page.html", Path(tmp) / "dom.html"
+        src.write_text(head + GEOMETRY_JS + "</body>" + tail, encoding="utf-8")
+        url = f"{src.as_uri()}?film=1&cards={','.join(keys)}&t=60"
+        cmd = [chrome, *browser.headless_flags(str(Path(tmp) / "profile")), "--window-size=1080,1920",
+               "--force-device-scale-factor=1", "--dump-dom", url]
+        try:
+            with open(dump, "wb") as fh:    # a file, not a pipe: child processes can hold a pipe open (Windows)
+                subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.DEVNULL, timeout=90)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        found = re.search(r'<pre id="geom">(.*?)</pre>', dump.read_text(encoding="utf-8", errors="replace"), re.S)
+    return json.loads(html.unescape(found.group(1))) if found else None
+
+
 class TestBrowserDiscovery(unittest.TestCase):
     def find(self, files=(), on_path=None, setting="", env=None, platform="linux"):
         return browser.find_browser({"outputs": {"browser": setting}}, env=env or {}, platform=platform,
@@ -252,6 +368,27 @@ class TestCardImages(OutputCase):
         self.assertEqual(len(keys), 22)
         self.assertEqual(keys[:2], ["intro", "total"])
         self.assertEqual(keys[-2:], ["nerd", "summary"])
+
+    def test_worst_case_cover_and_nerd_card_fit(self):
+        # long project and tool names, the longest ordinary persona line with 3-digit active days and the longest
+        # fact wordings: everything on the cover and the Nerd stats card stays inside the card, names ellipsize
+        geo = measure_cards(self.need_browser(), worst_case_page(self), ["intro", "nerd"])
+        if geo is None:
+            self.skipTest("the browser on this machine could not lay out the page")
+        for key in ("intro", "nerd"):
+            card = geo[key]
+            with self.subTest(card=key):
+                self.assertEqual(card["outside"], [], "elements outside the card's panel")
+        intro = geo["intro"]
+        box = intro["content"]
+        self.assertLessEqual(intro["who"]["b"], box["b"] + 1, "the footer is cut off")
+        self.assertEqual(len(intro["columns"]), 2)
+        for col in intro["columns"]:
+            self.assertGreaterEqual(col["l"], box["l"] - 1)
+            self.assertLessEqual(col["r"], box["r"] + 1, "a top list runs off the cover")
+        self.assertLess(intro["columns"][0]["r"], intro["columns"][1]["l"], "the two top lists overlap")
+        self.assertTrue(intro["ellipsized"], "the long names should be cut with an ellipsis")
+        self.assertLessEqual(intro["persona_lines"], 2, "the persona line runs past two lines")
 
     def test_video_plays_the_nerd_card_after_the_persona(self):
         cards = config.load(None, user_config=None)["video"]["cards"]

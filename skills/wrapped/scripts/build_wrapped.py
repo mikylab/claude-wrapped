@@ -22,6 +22,7 @@ import config as cfgmod  # noqa: E402
 import art  # noqa: E402
 import nerd  # noqa: E402
 import persona as personamod  # noqa: E402
+import claims  # noqa: E402
 from claims import Claims, peak_week  # noqa: E402
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -204,20 +205,40 @@ def week_graph(K: Claims) -> str:
             f'{"".join(rects)}{"".join(months)}{label}</svg><p class="wcap">{caption}</p></div>')
 
 
-def fact_html(K: Claims, i: int, tier: bool = False) -> str:
-    """facts["nerd"][i] as its short value (the highlight) and its line; every placeholder is a claim."""
+# Free-text sizes (cqw) as prose_size takes them: biggest, budget, smallest. A longer line gets a smaller size, so its
+# height stays about that of a short one and the cover and the Nerd stats card never run past their footers.
+COVER_FACT_SIZE = (3.7, 29.0, 2.8)       # the cover's fact line: up to ~60 characters at full size
+NERD_FACTS_SIZE = (3.8, 64.0, 2.9)       # the Nerd stats card's lines, from their characters added up (~280 at full)
+PWIN_LINE_SIZE = (3.8, 26.3, 3.3)        # the cover's persona line: up to ~48 characters at full size
+PWIN_MAX_CHARS = 59                      # the longest style line with 3-digit days (the geometry test's worst case);
+                                         # past it the active-day sentence is left out, and so is its claim
+
+
+def fact_wording(entry: dict) -> str:
+    """A fact's value and line as plain text, for sizing only (nothing is recorded as shown)."""
+    _, (vkey, vfmt), template = nerd.template(entry)
+    fill = lambda m: claims.FORMATTERS[m.group(2)](entry["values"][m.group(1)])  # noqa: E731
+    return claims.FORMATTERS[vfmt](entry["values"][vkey]) + " " + PLACEHOLDER.sub(fill, template)
+
+
+def fact_html(K: Claims, i: int, tier: bool = False, size: str | None = None) -> str:
+    """facts["nerd"][i] as its short value (the highlight) and its line; every placeholder is a claim. `size` is the
+    line's font size in cqw, when the card sizes it from its length."""
     entry = K.get(f"nerd.{i}")
     _, (vkey, vfmt), template = nerd.template(entry)
     value = K.show(f"nerd.{i}.values.{vkey}", vfmt)
     line, last = [], 0
     for m in PLACEHOLDER.finditer(template):
         line.append(e(template[last:m.start()]))
-        line.append(f'<span class="v">{e(K.show(f"nerd.{i}.values.{m.group(1)}", m.group(2)))}</span>')
+        # numbers and dates stay on one line; a text value (a tool's or a film's name) may wrap
+        cls = "v vt" if m.group(2) == "text" else "v"
+        line.append(f'<span class="{cls}">{e(K.show(f"nerd.{i}.values.{m.group(1)}", m.group(2)))}</span>')
         last = m.end()
     line.append(e(template[last:]))
     badge = f'<em class="tier">{e(entry["tier"])}</em>' if tier else ""
+    style = f' style="font-size:{size}cqw"' if size else ""
     return (f'<div class="fact" data-fact="{e(entry["id"])}"><b class="fact-value" style="--len:{len(value)}">'
-            f'{e(value)}</b><span class="fact-line">{badge}{"".join(line)}</span></div>')
+            f'{e(value)}</b><span class="fact-line"{style}>{badge}{"".join(line)}</span></div>')
 
 
 def _top_list(title: str, rows: list[str]) -> str:
@@ -230,13 +251,19 @@ def card_intro(K: Claims):
     parts = [f'<div class="logo-row">{LOGO}<span class="year-tag">{year_tag(K)}</span></div>']
     if K.has("persona.animal"):
         p = K.get("persona")
+        line = persona_line(K, p)
+        text = html.unescape(line)
         days = ""
         if p["animal"] != personamod.HATCHLING[0] and K.has("git.totals.active_days"):  # a hatchling's line has them
-            days = (f' {K.show("git.totals.active_days")} active '
-                    f'{plural(K.get("git.totals.active_days"), "day")}.')
+            n = K.get("git.totals.active_days")
+            sentence = f' {claims.FORMATTERS["int"](n)} active {plural(n, "day")}.'
+            if len(text + sentence) <= PWIN_MAX_CHARS:    # two lines at most, or the cover runs past its footer
+                days = f' {K.show("git.totals.active_days")} active {plural(n, "day")}.'
+                text += sentence
         parts.append(f'<div class="pwin"><div class="pwin-art">{_figure(p)}</div><div class="pwin-text">'
                      f'<p class="pwin-name">{e(p["word"])} {e(p["noun"])}</p>'
-                     f'<p class="pwin-line">{persona_line(K, p)}{days}</p></div></div>')
+                     f'<p class="pwin-line" style="font-size:{prose_size(text, *PWIN_LINE_SIZE)}cqw">'
+                     f'{line}{days}</p></div></div>')
     graph = week_graph(K)
     if graph:
         parts.append(graph)
@@ -263,7 +290,8 @@ def card_intro(K: Claims):
     if projects or right:
         parts.append(f'<div class="tops">{_top_list("Top projects", projects)}{right}</div>')
     if K.has("nerd.0.id"):
-        parts.append(f'<div class="cover-fact">{fact_html(K, 0)}</div>')
+        size = prose_size(fact_wording(K.get("nerd.0")), *COVER_FACT_SIZE)
+        parts.append(f'<div class="cover-fact">{fact_html(K, 0, size=size)}</div>')
     name = e(K.show("person.name", "text")) if K.has("person.name") else ""
     role = next((e(K.show(f"person.{k}", "text")) for k in ("role", "team") if K.has(f"person.{k}")), "")
     parts.append(f'<div class="who"><span>{name}</span><span>{role}</span></div>')
@@ -808,7 +836,9 @@ def card_nerd(K: Claims):
     if not fired:
         return None, "no commits by you in the window"
     shown = fired[:NERD_CARD_FACTS]
-    rows = "".join(fact_html(K, i, tier=True) for i in range(len(shown)))
+    # one size for every row, from all their words together (with the tier badge's), so the rows stay even
+    size = prose_size(" ".join(f["tier"] + " " + fact_wording(f) for f in shown), *NERD_FACTS_SIZE)
+    rows = "".join(fact_html(K, i, tier=True, size=size) for i in range(len(shown)))
     claude = ", and your Claude Code usage" if any(f["id"] in nerd.CLAUDE_FACTS for f in shown) else ""
     return f'''<p class="say">Nerd stats</p>
 <p class="fine" style="margin-top:2cqw">The rarest true things about your year, rarest first.</p>

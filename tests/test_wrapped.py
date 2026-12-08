@@ -158,6 +158,44 @@ class WrappedCase(unittest.TestCase):
         self.assertIn(line, self.card(page, "intro"))
         self.assertIn("Methodical Pipeline Builder", self.plain(self.card(page, "intro")))
 
+    def test_cover_persona_line_keeps_to_two_lines(self):
+        # the longest style line with 3-digit active days still says them; with 4 digits the line would need a
+        # third line on the cover, so the day sentence goes, and so does its claim
+        import re
+        _, _, facts, answers = self.make()
+        for days, shown in ((248, True), (1095, False)):
+            with self.subTest(days=days):
+                f = copy.deepcopy(facts)
+                f["git"]["totals"]["active_days"] = days
+                page, _, _ = self.build_quiet(self.cfg(), f, answers)
+                line = re.search(r'<p class="pwin-line"[^>]*>(.*?)</p>', self.card(page, "intro")).group(1)
+                self.assertTrue(line.startswith("Steady pace, one main repo, small commits."))
+                self.assertEqual("active days" in line, shown)
+                claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
+                cover_paths = [c["path"] for c in claims if c["card"] == "intro"]
+                self.assertEqual("git.totals.active_days" in cover_paths, shown)
+                self.assertTrue(verify.verify(page, f, answers)["ok"])
+
+    def test_long_fact_lines_get_smaller_type(self):
+        import re
+        _, _, facts, answers = self.make()
+        f = copy.deepcopy(facts)
+        short = {"id": "lunch", "tier": "common", "rarity": 10, "values": {"n": 12}}
+        long = {"id": "bash_runs", "tier": "common", "rarity": 10,
+                "values": {"uses": 48120, "tool": "plugin_playwright_browser-automation-server (MCP)"}}
+        sizes = {}
+        for name, entry in (("short", short), ("long", long)):
+            f["nerd"] = [entry]
+            page, _, _ = self.build_quiet(self.cfg(), f, answers)
+            cover = self.card(page, "intro")
+            sizes[name] = float(re.search(r'class="fact-line" style="font-size:([\d.]+)cqw"', cover).group(1))
+            self.assertTrue(verify.verify(page, f, answers)["ok"])
+        self.assertEqual(sizes["short"], 3.7)
+        self.assertLess(sizes["long"], sizes["short"])
+        # a text value may wrap; numbers stay whole
+        self.assertIn('<span class="v vt">plugin_playwright_browser-automation-server (MCP)</span>', cover)
+        self.assertIn('<b class="fact-value" style="--len:6">48,120</b>', cover)
+
     def test_cover_without_persona_leaves_the_window_out(self):
         _, _, facts, answers = self.make()
         facts = copy.deepcopy(facts)

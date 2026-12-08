@@ -115,7 +115,7 @@ stats** (your top five nerd-out facts) and a summary. Cut or reorder them with `
 More than 30 small facts, each with a fixed rarity from common to legendary. Some are about the clock ("You committed
 at exactly 1:37 pm. Leet o'clock."), some about the calendar (Pi Day, Halloween, every month of the year), some
 about the work (your biggest single commit, a commit ID that starts with `c0ffee`) and some about Claude (your
-tokens as novels, your longest session). A fact only shows when it is true for you. The rarest one goes on the
+tokens as novels, your longest sitting). A fact only shows when it is true for you. The rarest one goes on the
 cover and the top five are on the Nerd stats card; if none fires, the card shows your commit count in binary.
 
 Facts never name a repo, a teammate, a branch or a commit message. Every number in a fact is checked against your
