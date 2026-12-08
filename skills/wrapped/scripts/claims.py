@@ -49,6 +49,12 @@ def _date(s) -> dt.date:
     return dt.date.fromisoformat(str(s))
 
 
+def _clock(hhmm) -> str:
+    """"02:47" -> "2:47 am", "13:37" -> "1:37 pm", "00:01" -> "12:01 am"."""
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    return f"{h % 12 or 12}:{m:02d} {'am' if h < 12 else 'pm'}"
+
+
 def _duration(minutes) -> str:
     h, m = divmod(int(minutes), 60)
     return " ".join(x for x in (f"{h} h" if h else "", f"{m} min" if m or not h else "") if x)
@@ -75,6 +81,9 @@ FORMATTERS = {
     "date_short": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}",
     "date_long": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}, {_date(v).year}",
     "year": lambda v: str(_date(v).year),
+    "year_short": lambda v: f"{_date(v).year % 100:02d}",
+    "clock": _clock,
+    "binary": lambda v: format(int(v), "b"),
 }
 
 

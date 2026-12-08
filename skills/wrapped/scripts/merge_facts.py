@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as cfgmod  # noqa: E402
+import nerd  # noqa: E402
 import persona  # noqa: E402
 
 SCHEMA_VERSION = 4
@@ -30,6 +31,7 @@ def merge(cfg: dict, git: dict, claude: dict | None) -> dict:
         "git": git,
         "claude": claude or {"disabled": True},
         "persona": persona.choose(git),
+        "nerd": nerd.choose(git, claude),
         "privacy_manifest": {
             "preset": cfg["privacy"]["preset"],
             "settings": {k: v for k, v in cfg["privacy"].items() if k != "redact_patterns"},
