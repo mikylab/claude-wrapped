@@ -13,8 +13,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-PERSON = {"name": "Jordan Lee", "emails": ["jordan@example.com", "jlee@users.noreply.example.com"],
-          "names": ["Jordan Lee", "jlee"]}
+PERSON = {"name": "Alex Taylor", "emails": ["alex@example.com", "ataylor@users.noreply.example.com"],
+          "names": ["Alex Taylor", "ataylor"]}
 TEAMMATE = ("Sam Okafor", "sam@example.com")
 OUTSIDER = ("Riley Park", "riley@example.com")
 
@@ -36,6 +36,40 @@ def _commit(repo: Path, author: tuple[str, str], date: str, msg: str, files: dic
     env = {**os.environ, "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1], "GIT_AUTHOR_DATE": date,
            "GIT_COMMITTER_NAME": author[0], "GIT_COMMITTER_EMAIL": author[1], "GIT_COMMITTER_DATE": date}
     _git(repo, "commit", "-q", "-m", msg, env=env)
+
+
+def _commit_with_prefix(repo: Path, author: tuple[str, str], date: str, msg: str, files: dict[str, str],
+                        prefix: str) -> str:
+    """A commit on the checked-out branch whose hash starts with `prefix`, found by trying committer times.
+
+    The author date stays `date`; only the committer time moves (seconds later). The commit object is built and
+    hashed here (about 16**len(prefix) tries, well under a second for four characters), then written once.
+    """
+    import hashlib
+    import datetime as dt
+    for rel, text in files.items():
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        _git(repo, "add", "--", rel)
+    out = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True,  # noqa: E731
+                                    text=True).stdout.strip()
+    tree, parent = out("write-tree"), out("rev-parse", "HEAD")
+    t = dt.datetime.fromisoformat(date)
+    off = int(t.utcoffset().total_seconds() // 60)
+    zone = f"{'-' if off < 0 else '+'}{abs(off) // 60:02d}{abs(off) % 60:02d}"
+    epoch = int(t.timestamp())
+    who = f"{author[0]} <{author[1]}>"
+    for s in range(1 << 24):
+        body = (f"tree {tree}\nparent {parent}\nauthor {who} {epoch} {zone}\n"
+                f"committer {who} {epoch + s} {zone}\n\n{msg}\n").encode("utf-8")
+        if hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest().startswith(prefix):
+            break
+    sha = subprocess.run(["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"], input=body,
+                         check=True, capture_output=True).stdout.decode().strip()
+    assert sha.startswith(prefix), sha
+    _git(repo, "update-ref", "HEAD", sha, parent)    # HEAD is the branch, so the branch moves; the index matches
+    return sha
 
 
 def _init(repo: Path):
@@ -76,7 +110,7 @@ def build(root: Path) -> dict:
     J1 = (PERSON["names"][0], PERSON["emails"][0])   # identity 1
     J2 = (PERSON["names"][1], PERSON["emails"][1])   # identity 2
 
-    # --- transit-pipeline: Jordan + teammate, the attribution trap ---
+    # --- transit-pipeline: Alex + teammate, the attribution trap ---
     tp = root / "repos" / "transit-pipeline"
     _init(tp)
     _commit(tp, J1, "2025-12-20T10:00:00-07:00", "Prototype loader (before window)", {"src/load.py": "x=1\n"})
@@ -89,7 +123,7 @@ def build(root: Path) -> dict:
     for i, (f, body) in enumerate([("sql/stops.sql", "select 1;\n"), ("tests/test_load.py", "def test(): pass\n"),
                                     ("sql/routes.sql", "select 2;\n")]):
         _commit(tp, J2, f"2026-03-03T1{i}:00:00-07:00", f"Model step {i} (#{20 + i})", {f: body})
-    _commit(tp, J1, "2026-03-04T09:00:00-07:00", "Document loader; contact jordan@example.com",
+    _commit(tp, J1, "2026-03-04T09:00:00-07:00", "Document loader; contact alex@example.com",
             {"docs/loader.md": "# Loader\n"})
     _commit(tp, J1, "2026-06-01T14:00:00-07:00",
             "Add retry logic (#42)\n\nFixes #41\n\nCo-Authored-By: Claude <noreply@anthropic.com>",
@@ -105,11 +139,27 @@ def build(root: Path) -> dict:
     _commit(tp, J1, "2026-06-10T09:00:00-07:00", "Add changelog, readme, ADR",
             {"CHANGELOG.md": (tp / "CHANGELOG.md").read_text(), "README.md": (tp / "README.md").read_text(),
              "docs/adr/0001-use-sql-models.md": (tp / "docs/adr/0001-use-sql-models.md").read_text()})
-    # unmerged branch with one of Jordan's commits
+    # unmerged branch with one of Alex's commits
     _git(tp, "checkout", "-q", "-b", "feature/unfinished")
     _commit(tp, J1, "2026-07-01T09:00:00-07:00", "WIP: incremental loads", {"src/incremental.py": "i=1\n"})
     _git(tp, "checkout", "-q", "main")
-    # a git note and a stash entry, both written as Jordan inside the window: neither is a commit of the work
+    # small one-file commits through the year, for the nerd-out facts: an active day at least every 23 days (the
+    # one 23-day break is Jan 10 to Feb 3), and moments on the clock and calendar. All on main in this repo, so
+    # the fixture person stays focused, steady and small (an ant).
+    for n, when in enumerate(["2026-01-01T00:01:00-07:00",       # New Year's Day, one minute after midnight
+                              "2026-02-03T11:00:00-07:00",       # back after 23 days off
+                              "2026-03-14T13:59:00-06:00",       # Pi Day at 1:59 pm
+                              "2026-04-06T11:00:00-06:00", "2026-04-27T11:00:00-06:00",
+                              "2026-05-18T11:00:00-06:00", "2026-07-22T11:00:00-06:00",
+                              "2026-08-12T11:00:00-06:00", "2026-09-02T11:00:00-06:00",
+                              "2026-09-13T13:37:00-06:00",       # Programmer's Day (day 256), at 13:37
+                              "2026-09-30T11:00:00-06:00", "2026-10-15T11:00:00-06:00",
+                              "2026-10-31T12:15:00-06:00",       # Halloween lunch, and 9 seconds later:
+                              "2026-10-31T12:15:09-06:00"]):
+        _commit(tp, J1, when, f"Daily check {n + 1}", {"src/daily.py": f"d={n}\n"})
+    # one commit whose hash starts with a hex word ("dead")
+    _commit_with_prefix(tp, J1, "2026-02-17T11:00:00-07:00", "Tidy loader", {"src/daily.py": "d=99\n"}, "dead")
+    # a git note and a stash entry, both written as Alex inside the window: neither is a commit of the work
     when = "2026-08-01T09:00:00-07:00"
     _git(tp, "notes", "add", "-m", "reviewed", "HEAD", env=_as(J1, when))
     stash = subprocess.run(["git", "-C", str(tp), "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m",
@@ -122,7 +172,7 @@ def build(root: Path) -> dict:
     (tp / "data").mkdir()
     (tp / "data" / "placeholder.txt").write_text("folder the person excluded\n", encoding="utf-8")
 
-    # --- dashboards: mostly Jordan ---
+    # --- dashboards: mostly Alex ---
     db = root / "repos" / "dashboards"
     _init(db)
     _commit(db, J1, "2026-03-15T10:00:00-06:00", "Ridership dashboard", {"web/index.html": "<p>hi</p>\n"})
@@ -154,7 +204,7 @@ def build(root: Path) -> dict:
     rp = lambda p: p.as_posix()  # noqa: E731
     cfg_path.write_text(f'''# Fictional example config
 [person]
-name = "Jordan Lee"
+name = "Alex Taylor"
 role = "Data Engineer"
 team = "Analytics"
 audience = "manager"

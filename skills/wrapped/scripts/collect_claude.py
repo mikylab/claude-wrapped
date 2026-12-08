@@ -310,8 +310,8 @@ def collect(cfg: dict, home: Path) -> dict:
         "tokens": {k: tokens.get(k, 0) for k in USAGE_KEYS},
         **({"tokens_human": human} if (human := tokens_human(tokens.get("output_tokens", 0))) else {}),
         "projects": [{"project": labels[p], "sessions": n} for p, n in per_proj.most_common()],
-        "claude_code_versions": {"first": min(versions, key=ver_key), "last": max(versions, key=ver_key)}
-        if versions else {},
+        "claude_code_versions": {"first": min(versions, key=ver_key), "last": max(versions, key=ver_key),
+                                 "count": len(versions)} if versions else {},
         "filtered_out_records": skipped_projects,
         "config": inventory,
         "setup": setup,

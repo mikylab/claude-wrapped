@@ -28,7 +28,7 @@ import config as cfgmod  # noqa: E402
 # friendly name -> (section, key, allowed): a tuple of choices, bool, or float (a number from 1 to 600)
 SETTINGS: dict[str, tuple[str, str, object]] = {
     "preset": ("privacy", "preset", tuple(cfgmod.PRESETS)),
-    "theme": ("brand", "theme", tuple(cfgmod.THEMES)),
+    "theme": ("brand", "theme", tuple(cfgmod.PALETTES)),
     "open": ("outputs", "open", bool),
     "card-images": ("outputs", "card_images", bool),
     "paper": ("review", "paper", ("Letter", "A4")),
@@ -68,6 +68,8 @@ def parse_value(name: str, raw: str):
             return int(v) if v.is_integer() else v
         raise SettingError(f"settings: {name} must be a number from 1 to 600, got {raw!r}")
     else:
+        if name == "theme":
+            raw = cfgmod.THEME_ALIASES.get(raw.lower(), raw)     # old names still work, and are written as the new one
         for choice in allowed:
             if raw.lower() == choice.lower():
                 return choice

@@ -25,8 +25,6 @@
     back.disabled = i === 0;
     next.disabled = i === cards.length - 1;
     count.textContent = `${i + 1} of ${cards.length}`;
-    // progress bars sit on top of the card, so they take that card's text colour
-    root.style.setProperty("--chrome", getComputedStyle(cards[i]).getPropertyValue("--chrome-on") || "#fff");
   };
 
   const go = (i, instant) => {
@@ -79,12 +77,24 @@
   });
 
   // one-line names: shrink until they fit, whatever font the device has
-  const fitAll = () => document.querySelectorAll(".fit").forEach((el) => {
+  const fitNames = () => document.querySelectorAll(".fit").forEach((el) => {
     el.style.fontSize = el.dataset.size || (el.dataset.size = el.style.fontSize);
     for (let i = 0; i < 30 && el.scrollWidth > el.clientWidth + 1; i++) {
       el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + "px";
     }
   });
+  // the cover and the Nerd stats card: if this device's fonts make them taller than their panel, scale their
+  // contents down a step at a time until they fit, so nothing is ever cut off at the bottom (not below 60%)
+  const fitCards = () => document.querySelectorAll('.card[data-card="intro"] .card-body, .card[data-card="nerd"] .card-body')
+    .forEach((body) => {
+      let fit = 1;
+      body.style.setProperty("--fit", fit);
+      while (fit > 0.6 && body.scrollHeight > body.clientHeight + 1) {
+        fit = Math.round((fit - 0.02) * 100) / 100;
+        body.style.setProperty("--fit", fit);
+      }
+    });
+  const fitAll = () => { fitNames(); fitCards(); };
   // Film mode (wrapped.html?film=1): one full-bleed card, no chrome, and time set from outside.
   //   &cards=a,b   only these cards, in this order      &per=3   seconds each card is shown
   //   &t=1.5       open at this time                    &square=1  lay the card out for a square frame

@@ -1,12 +1,12 @@
 # /wrapped
 
-<img src="assets/icon.png" width="96" alt="The /wrapped icon: a cream gift tag with a terminal prompt on an orange field">
+<img src="assets/icon.png" width="96" alt="The /wrapped icon: {/} in violet and mint on a dark navy square">
 
-**Status:** 0.3 is a beta, installed from GitHub (commands under [Install](#install)).
+**Status:** 0.4 is a beta, installed from GitHub (commands under [Install](#install)).
 
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
-1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 21 cards, plus one 1080×1920 PNG per
+1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 22 cards, opening on a `{/wrapped}` cover, plus one 1080×1920 PNG per
    card to share, and square images of your code personality and ideal teammate. See the sample: [`examples/sample_wrapped.html`](examples/sample_wrapped.html), built from
    invented data.
 2. **A formal Year in Review.** An editable Markdown source (`review.md`) plus a branded HTML page and PDF, for a
@@ -22,12 +22,35 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 |---|---|
 | `/wrapped` | Detects everything and builds your Wrapped, no questions, then opens it |
 | `/wrapped configure` | Change identities, repos, dates, privacy preset, theme or cards, in a short conversation |
-| `/wrapped configure <name> <value>` | Changes one setting at once, without building, e.g. `/wrapped configure strict` or `theme neon`. Names: `preset`, `theme`, `open`, `card-images`, `paper`, `video-seconds`, `music` |
+| `/wrapped configure <name> <value>` | Changes one setting at once, without building, e.g. `/wrapped configure strict` or `theme blueprint`. Names: `preset`, `theme`, `open`, `card-images`, `paper`, `video-seconds`, `music` |
 | `/wrapped check` | Shows exactly what would be read, without reading it |
 | `/wrapped video` | Makes the video (needs Playwright and ffmpeg) |
 | `/wrapped help` | Lists your settings and every command |
 
-![A sample code personality card, the square image for posting: a Fresh Pipeline Builder, a hatchling in a hard hat, built from invented data](examples/sample_card.png)
+![A sample {/wrapped} cover, built from invented data: the logo and year, a Methodical Pipeline Builder persona with an ant in a hard hat, a graph of commits per week with the busiest week picked out, three key stats, top projects and tools, and a nerd-out fact](examples/sample_card.png)
+
+## What's new in 0.4
+
+- **A new first page.** The cover shows the `{/wrapped}` logo, your code personality, a graph of your commits week by
+  week, three key stats, your top 5 projects and tools, and one nerd-out fact. It is built to look the same in a
+  feed or a chat, and to be clearly yours.
+- **Nerd-out facts.** Small, true, playful facts about your year ("31 commits on Friday afternoons after 4 pm.
+  Brave."), each with a rarity. The rarest one that is true for you goes on the cover. A new **Nerd stats** card
+  lists your top five. See [Nerd-out facts](#nerd-out-facts).
+- **A new look.** Every card now has a dark "Editor night" panel inside a coloured frame, with one highlight per
+  card. Three more palettes change only the colours. See [Palettes](#palettes).
+- **Code-first card names.** Top genres is now Top languages, Tracklist is Commit log, Biggest hit is Biggest ship,
+  Unreleased work is Open branches and Glow-up is Before and after. The settings keys and `answers.json` keys are
+  unchanged.
+- **A new icon**, the `{/}` mark.
+- `facts.json` is now schema 4: weekly commit counts and the inputs for the facts, all aggregates. With an older
+  `facts.json` the cover leaves out its graph and fact, and the Nerd stats card is skipped; rerun to add them.
+- `run.py` prints a `nerd:` line with the cover fact and how many facts fired.
+- **If you set `outputs.cards` (or `video.cards`) yourself,** the new Nerd stats card is not added for you. Add
+  `"nerd"` to the list, before `"summary"`, e.g. `cards = ["intro", "total", "persona", "nerd", "summary"]`.
+  The default order already has it.
+- Old theme names still load: `ember`, `terminal` and `neon` use Editor night, and `forest` uses Graphite and mint.
+  Your own colour overrides still work (see [Palettes](#palettes)).
 
 ## What's new in 0.3
 
@@ -78,14 +101,26 @@ Fixes from a review of the 0.2 beta:
 
 ## The cards
 
-In order, when there is data for them (a card with no data is skipped, never filled in): intro, total commits, top
-projects, top genres, busiest month, **clock** (when in the day and week you commit), **streak** (longest run of
-days, and your longest Claude Code sitting), glow-up, quality, your year with Claude, **instruments** (the tools
-Claude Code reached for most, by name only), **models** (your year split by model), **tokens** (Claude's output
-as novels or pages), **setup** (how many skills, agents and commands you have, counted, never listed),
-collaborator, biggest hit, **unreleased** (counts of unmerged branches, unpushed commits and uncommitted files),
-tracklist, **persona** (your code personality), **teammate** (your ideal teammate) and a summary. Cut or
-reorder them with `outputs.cards`.
+In order, when there is data for them (a card with no data is skipped, never filled in): the **cover**, total
+commits, top projects, top languages, busiest month, **clock** (when in the day and week you commit), **streak**
+(longest run of days, and your longest Claude Code sitting), before and after, quality, your year with Claude, **top
+tools** (the tools Claude Code reached for most, by name only), **models** (your year split by model), **tokens**
+(Claude's output as novels or pages), **setup** (how many skills, agents and commands you have, counted, never
+listed), collaborator, biggest ship, **open branches** (counts of unmerged branches, unpushed commits and
+uncommitted files), commit log, **persona** (your code personality), **teammate** (your ideal teammate), **Nerd
+stats** (your top five nerd-out facts) and a summary. Cut or reorder them with `outputs.cards`.
+
+### Nerd-out facts
+
+More than 30 small facts, each with a fixed rarity from common to legendary. Some are about the clock ("You committed
+at exactly 1:37 pm. Leet o'clock."), some about the calendar (Pi Day, Halloween, every month of the year), some
+about the work (your biggest single commit, a commit ID that starts with `c0ffee`) and some about Claude (your
+tokens as novels, your longest sitting). A fact only shows when it is true for you. The rarest one goes on the
+cover and the top five are on the Nerd stats card; if none fires, the card shows your commit count in binary.
+
+Facts never name a repo, a teammate, a branch or a commit message. Every number in a fact is checked against your
+`facts.json`, like the rest of the page. Claude facts only appear when Claude usage is on, so the `strict` preset
+shows git facts only. The rarity is fixed per fact, not a comparison with anyone else.
 
 ### Your code personality
 
@@ -119,17 +154,24 @@ code area you rarely work in. The card names them by what they bring ("The Teste
 `run.py` prints a `persona:` line with the three measures, so a team can sanity-check the cut-offs against each
 other's results.
 
-## Themes
+## Palettes
 
-Set `brand.theme` in your settings, or override any single colour with a hex value. Text colours are chosen
-automatically so they stay readable.
+Set `brand.theme` in your settings. A palette changes only colours: the layout, fonts and logo are the same in all
+four, so a card is recognisable whichever you pick.
 
-| Theme | Look |
+| Palette | Look |
 |---|---|
-| `ember` (default) | warm orange, violet, cream and near-black |
-| `forest` | deep green and gold |
-| `terminal` | phosphor green and magenta on near-black |
-| `neon` | hot pink and electric blue |
+| `editor` (default) | Editor night: a dark navy panel, a violet-to-mint-to-amber frame, amber highlight |
+| `foil` | a pastel holographic frame on light blue, navy text, gold highlight |
+| `blueprint` | white graph paper in an electric blue frame, coral highlight |
+| `graphite` | graphite frame on pale green-grey, mint highlight |
+
+Old names still load: `ember`, `terminal` and `neon` give Editor night, and `forest` gives Graphite and mint.
+
+You can also override single colours with a hex value. They apply to the palette's colour roles: `primary` is the
+highlight (the one thing a card points at), `accent` is the logo braces and a solid frame, `ink` is the card
+background and `paper` is the text. Anything you leave out comes from the palette. If a colour of yours is hard to
+read, it is kept and the build prints a warning.
 
 All artwork is original flat colour and type. /wrapped is an independent project and is not affiliated with
 Spotify or Anthropic.
@@ -241,7 +283,8 @@ python examples/make_fixtures.py /tmp/wrapped-demo      # an invented person, re
 python skills/wrapped/scripts/collect_git.py --config /tmp/wrapped-demo/wrapped.toml --out /tmp/wrapped-demo/facts.git.json
 ```
 
-`examples/sample_wrapped.html` and `examples/sample_card.png` were built this way, from invented data only.
+`examples/sample_wrapped.html` and `examples/sample_card.png` (the cover) were built this way, from invented data
+only.
 
 ## Development
 

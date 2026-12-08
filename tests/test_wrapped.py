@@ -19,6 +19,7 @@ import collect_git  # noqa: E402
 import config  # noqa: E402
 import make_fixtures  # noqa: E402
 import merge_facts  # noqa: E402
+import nerd  # noqa: E402
 import verify  # noqa: E402
 
 
@@ -48,7 +49,7 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual([r["card"] for r in report if not r["built"]], [])
         result = verify.verify(page, facts, answers)
         self.assertEqual(result["problems"], [])
-        self.assertEqual(result["cards"], 21)
+        self.assertEqual(result["cards"], 22)
         self.assertGreater(result["claims"], 40)
 
     def test_cards_without_data_are_skipped_not_invented(self):
@@ -77,7 +78,166 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual([r["card"] for r in report], [
             "intro", "total", "projects", "genres", "busiest_month", "clock", "streak", "glow_up", "quality",
             "claude", "instruments", "models", "tokens", "setup", "collaborator", "biggest_hit", "unreleased",
-            "tracklist", "persona", "teammate", "summary"])
+            "tracklist", "persona", "teammate", "nerd", "summary"])
+
+    def test_cover_layout(self):
+        page, _, facts, answers = self.make()
+        cover = self.card(page, "intro")
+        for needle in ("{", "/wrapped", "}", "2026", "Busiest week", "Top projects", "Top tools", "Alex Taylor",
+                       "Data Engineer", "peak hour"):
+            self.assertIn(needle, cover)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_cover_shows_rarest_fact(self):
+        page, _, facts, _ = self.make()
+        self.assertIn(f'data-fact="{facts["nerd"][0]["id"]}"', self.card(page, "intro"))
+
+    def test_nerd_card_lists_top_five(self):
+        page, _, facts, _ = self.make()
+        self.assertEqual(self.card(page, "nerd").count('class="fact"'), min(5, len(facts["nerd"])))
+
+    def test_cover_strict(self):
+        page, _, facts, answers = self.make(privacy={"preset": "strict"})
+        cover = self.card(page, "intro")
+        self.assertIn("active days", cover)
+        self.assertIn("Top areas", cover)
+        self.assertNotIn("Claude", cover)
+        self.assertNotIn("transit-pipeline", cover)
+        self.assertFalse({f["id"] for f in facts["nerd"]} & nerd.CLAUDE_FACTS)
+
+    def test_old_facts_without_nerd_or_weeks(self):
+        page, report, facts, answers = self.make()
+        old = copy.deepcopy(facts); old.pop("nerd"); old["git"]["totals"].pop("by_week")  # noqa: E702
+        page, report = build_wrapped.build(config.load(self.fx["config"], user_config=None), old, answers)
+        self.assertIn({"card": "nerd", "built": False}, [{k: r[k] for k in ("card", "built")} for r in report])
+        self.assertNotIn("Busiest week", self.card(page, "intro"))
+        self.assertTrue(verify.verify(page, old, answers)["ok"])
+
+    def test_year_tag_non_calendar_window(self):
+        page, *_ = self.make(window={"start": "2025-07-01", "end": "2026-06-30", "timezone": "UTC"})
+        self.assertIn("2025–26", self.card(page, "intro"))
+
+    def test_graph_is_the_same_size_whatever_the_window_length(self):
+        # the viewBox (so the rendered height and the label's size) must not follow the number of weeks
+        import re
+        boxes = {}
+        for name, start, end in (("year", "2026-01-01", "2026-12-31"), ("13 weeks", "2026-03-01", "2026-05-31"),
+                                 ("3 years", "2024-01-01", "2026-12-31")):
+            page, _, facts, answers = self.make(window={"start": start, "end": end, "timezone": "UTC"})
+            cover = self.card(page, "intro")
+            self.assertIn("Busiest week", cover, name)
+            boxes[name] = re.search(r'<div class="wgraph"><svg viewBox="([^"]+)"', cover).group(1)
+            self.assertTrue(verify.verify(page, facts, answers)["ok"], name)
+        self.assertEqual(len(set(boxes.values())), 1, boxes)
+
+    def test_busiest_week_label_is_claimed_and_checked(self):
+        import calendar
+        import datetime as dt
+        import re
+        page, _, facts, answers = self.make()
+        weeks = facts["git"]["totals"]["by_week"]
+        monday = None
+        for k in sorted(weeks):                      # the busiest week; a tie goes to the earlier week
+            if monday is None or weeks[k] > weeks[monday]:
+                monday = k
+        d, n = dt.date.fromisoformat(monday), weeks[monday]
+        label = f"{calendar.month_abbr[d.month]} {d.day}: {n}"
+        self.assertIn(f"Busiest week, {label}", self.plain(self.card(page, "intro")))
+        claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
+        paths = {(c["card"], c["path"]) for c in claims}
+        self.assertIn(("intro", f"git.totals.by_week.{monday}"), paths)
+        self.assertIn(("intro", "nerd.0.values.word"), paths)          # the fixture's rarest fact is a hex word
+        tampered = page.replace(f"{label}<", f"{calendar.month_abbr[d.month]} {d.day}: {n + 40}<", 1)
+        self.assertNotEqual(tampered, page)
+        self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
+
+    def test_cover_and_persona_card_share_the_persona_line(self):
+        page, *_ = self.make()
+        line = "Steady pace, one main repo, small commits."
+        self.assertIn(line, self.card(page, "persona"))
+        self.assertIn(line, self.card(page, "intro"))
+        self.assertIn("Methodical Pipeline Builder", self.plain(self.card(page, "intro")))
+
+    def test_cover_persona_line_keeps_to_two_lines(self):
+        # the longest style line with 3-digit active days still says them; with 4 digits the line would need a
+        # third line on the cover, so the day sentence goes, and so does its claim
+        import re
+        _, _, facts, answers = self.make()
+        for days, shown in ((248, True), (1095, False)):
+            with self.subTest(days=days):
+                f = copy.deepcopy(facts)
+                f["git"]["totals"]["active_days"] = days
+                page, _, _ = self.build_quiet(self.cfg(), f, answers)
+                line = re.search(r'<p class="pwin-line"[^>]*>(.*?)</p>', self.card(page, "intro")).group(1)
+                self.assertTrue(line.startswith("Steady pace, one main repo, small commits."))
+                self.assertEqual("active days" in line, shown)
+                claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
+                cover_paths = [c["path"] for c in claims if c["card"] == "intro"]
+                self.assertEqual("git.totals.active_days" in cover_paths, shown)
+                self.assertTrue(verify.verify(page, f, answers)["ok"])
+
+    def test_long_fact_lines_get_smaller_type(self):
+        import re
+        _, _, facts, answers = self.make()
+        f = copy.deepcopy(facts)
+        short = {"id": "lunch", "tier": "common", "rarity": 10, "values": {"n": 12}}
+        long = {"id": "bash_runs", "tier": "common", "rarity": 10,
+                "values": {"uses": 48120, "tool": "plugin_playwright_browser-automation-server (MCP)"}}
+        sizes = {}
+        for name, entry in (("short", short), ("long", long)):
+            f["nerd"] = [entry]
+            page, _, _ = self.build_quiet(self.cfg(), f, answers)
+            cover = self.card(page, "intro")
+            sizes[name] = float(re.search(r'class="fact-line" style="font-size:([\d.]+)cqw"', cover).group(1))
+            self.assertTrue(verify.verify(page, f, answers)["ok"])
+        self.assertEqual(sizes["short"], 3.7)
+        self.assertLess(sizes["long"], sizes["short"])
+        # a text value may wrap; numbers stay whole
+        self.assertIn('<span class="v vt">plugin_playwright_browser-automation-server (MCP)</span>', cover)
+        self.assertIn('<b class="fact-value" style="--len:6">48,120</b>', cover)
+
+    def test_cover_without_persona_leaves_the_window_out(self):
+        _, _, facts, answers = self.make()
+        facts = copy.deepcopy(facts)
+        del facts["persona"]
+        page, _, _ = self.build_quiet(self.cfg(), facts, answers)
+        self.assertNotIn('class="pwin"', self.card(page, "intro"))
+        self.assertIn("Busiest week", self.card(page, "intro"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_nerd_card_under_strict_and_with_only_the_fallback(self):
+        page, _, facts, answers = self.make(privacy={"preset": "strict"})
+        self.assertNotIn("Claude", self.card(page, "nerd"))
+        facts = copy.deepcopy(facts)
+        facts["nerd"] = [f for f in facts["nerd"] if f["id"] == "binary"]
+        page, _, _ = self.build_quiet(self.cfg(privacy={"preset": "strict"}), facts, answers)
+        self.assertEqual(self.card(page, "nerd").count('class="fact"'), 1)
+        self.assertIn('data-fact="binary"', self.card(page, "intro"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_no_commits_skips_the_nerd_card_and_keeps_the_cover(self):
+        page, report, facts, answers = self.make(identity={"names": ["Nobody Here"], "emails": []})
+        reasons = {r["card"]: r["reason"] for r in report if not r["built"]}
+        self.assertIn("nerd", reasons)
+        self.assertNotIn("intro", reasons)
+        self.assertNotIn("Busiest week", self.card(page, "intro"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
+    def test_every_fact_wording_renders_and_verifies(self):
+        import re
+        _, _, facts, answers = self.make()
+        for key, (tier, (vkey, vfmt), tmpl) in nerd.FACTS.items():
+            with self.subTest(fact=key):
+                values = {name: sample_value(name, fmt)
+                          for name, fmt in [(vkey, vfmt)] + re.findall(r"\{(\w+):(\w+)\}", tmpl)}
+                entry = {"id": key.split(".")[0], "tier": tier, "rarity": 10, "values": values}
+                if "." in key:
+                    entry["template"] = key
+                f = copy.deepcopy(facts)
+                f["nerd"] = [entry]
+                page, _, _ = self.build_quiet(self.cfg(), f, answers)
+                self.assertIn(f'data-fact="{entry["id"]}"', self.card(page, "nerd"))
+                self.assertEqual(verify.verify(page, f, answers)["problems"], [])
 
     def test_new_cards_show_their_facts(self):
         page, _, facts, _ = self.make()
@@ -119,7 +279,7 @@ class WrappedCase(unittest.TestCase):
         p = facts["persona"]
         for sentence in (f"Steady. Your {p['busiest_days']} busiest days (of {p['active_days']}) held 33% of your "
                          "commits. Half or more is bursty.",
-                         "Focused. 83% of your commits were in one repo. 60% or more is focused.",
+                         "Focused. 93% of your commits were in one repo. 60% or more is focused.",
                          "Small. You typically change 1 file per commit. 2 or fewer files is small."):
             self.assertIn(sentence, text)
         self.assertNotIn("just", text)
@@ -151,7 +311,7 @@ class WrappedCase(unittest.TestCase):
         page, _, _ = self.build_quiet(self.cfg(), facts, answers)
         text = self.plain(self.card(page, "persona"))
         self.assertIn("Steady, just. Your", text)
-        self.assertIn("Focused. 83%", text)
+        self.assertIn("Focused. 93%", text)
         self.assertNotIn("Small, just.", text)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
@@ -199,9 +359,9 @@ class WrappedCase(unittest.TestCase):
         self.assertIn("The Tester", text)
         self.assertNotIn("Many-armed", text)
         self.assertIn("You: small, steady changes in one repo.", text)
-        self.assertIn("Them: big, bursty changes across many repos, and they love tests (yours: 17%).", text)
+        self.assertIn("Them: big, bursty changes across many repos, and they love tests (yours: 7%).", text)
         claims = json.loads(re.search(r'id="wrapped-claims">(.*?)</script>', page, re.S).group(1))
-        self.assertIn(("teammate", "persona.teammate.value", "17%"),
+        self.assertIn(("teammate", "persona.teammate.value", "7%"),
                       {(c["card"], c["path"], c["shown"]) for c in claims})
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
@@ -235,8 +395,8 @@ class WrappedCase(unittest.TestCase):
 
     def test_tampered_persona_share_fails_verification(self):
         page, _, facts, answers = self.make()
-        self.assertIn("<b>83%</b>", self.card(page, "persona"))
-        tampered = page.replace("<b>83%</b>", "<b>93%</b>", 1)
+        self.assertIn("<b>93%</b>", self.card(page, "persona"))
+        tampered = page.replace("<b>93%</b>", "<b>83%</b>", 1)
         self.assertFalse(verify.verify(tampered, facts, answers)["ok"])
         tampered = page.replace("<b>60%</b> or more is focused", "<b>70%</b> or more is focused", 1)
         self.assertNotEqual(tampered, page)
@@ -312,8 +472,10 @@ class WrappedCase(unittest.TestCase):
     def test_alias_hides_mcp_server_names(self):
         page, _, facts, answers = self.make(privacy={"repo_names": "alias"})
         self.assertIn("MCP server 1", self.card(page, "instruments"))
-        self.assertNotIn("github", page)
-        self.assertNotIn("linear", page)
+        # the style holds only settings and CSS (where "linear-gradient" draws the frame), never facts
+        outside_style = page.split("<style>")[0] + page.split("</style>")[1]
+        self.assertNotIn("github", outside_style)
+        self.assertNotIn("linear", outside_style)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_new_settings_are_validated(self):
@@ -324,7 +486,7 @@ class WrappedCase(unittest.TestCase):
         self.assertEqual(cfg["review"]["paper"], "Letter")
         self.assertTrue(cfg["outputs"]["card_images"])
         self.assertEqual(cfg["video"]["cards"], ["intro", "total", "projects", "genres", "busiest_month", "clock",
-                                                 "claude", "instruments", "persona", "teammate",
+                                                 "claude", "instruments", "persona", "nerd", "teammate",
                                                  "summary"])
 
     def test_duplicate_video_cards_are_rejected(self):
@@ -366,7 +528,7 @@ class WrappedCase(unittest.TestCase):
 
     def test_verify_catches_hand_edited_number(self):
         page, _, facts, answers = self.make()
-        tampered = page.replace("12</p>", "1,200</p>", 1)
+        tampered = page.replace("27</p>", "1,200</p>", 1)
         self.assertNotEqual(tampered, page)
         result = verify.verify(tampered, facts, answers)
         self.assertFalse(result["ok"])
@@ -493,7 +655,8 @@ class WrappedCase(unittest.TestCase):
         skipped = {r["card"] for r in report if not r["built"]}
         self.assertTrue({"biggest_hit", "glow_up", "collaborator"} <= skipped, skipped)
         self.assertNotIn('class="quote"', self.card(page, "summary"))
-        self.assertIn("Your<br>year", self.card(page, "intro"))
+        self.assertNotIn("Alex", self.card(page, "intro"))
+        self.assertIn("Data Engineer", self.card(page, "intro"))
         self.assertIn("Your year, wrapped", self.card(page, "summary"))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
@@ -529,7 +692,7 @@ class WrappedCase(unittest.TestCase):
         page, *_ = self.make(privacy={"preset": "open"})
         for needle in ("http://", "https://", "<link", "@import", "src="):
             self.assertNotIn(needle, page)
-        for s in make_fixtures.SECRETS + ["jordan@example.com", "sam@example.com"]:
+        for s in make_fixtures.SECRETS + ["alex@example.com", "sam@example.com"]:
             self.assertNotIn(s, page)
 
     def test_html_is_escaped(self):
@@ -539,21 +702,80 @@ class WrappedCase(unittest.TestCase):
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_themes_and_colour_overrides(self):
-        ember, *_ = self.make()
-        self.assertIn("--primary: #E2622E", ember)
-        forest, *_ = self.make(brand={"theme": "forest"})
-        self.assertIn("--primary: #0B4D3B", forest)
+        editor, *_ = self.make()
+        self.assertIn("--highlight: #FBBF24", editor)
+        graphite, *_ = self.make(brand={"theme": "forest"})
+        self.assertIn("--highlight: #139A66", graphite)
         custom, *_ = self.make(brand={"theme": "forest", "accent": "#FF00AA"})
-        self.assertIn("--accent: #FF00AA", custom)
+        self.assertIn("--tok: #FF00AA", custom)
+        self.assertIn("--edge: #FF00AA", custom)
         with self.assertRaises(config.ConfigError):
             self.make(brand={"theme": "nope"})
 
     def test_text_always_contrasts_with_its_field(self):
-        for theme in config.THEMES:
-            pal = build_wrapped.palette(config.THEMES[theme])
-            for name, f in pal["fields"].items():
-                self.assertGreaterEqual(build_wrapped.contrast(f["bg"], f["fg"]), 4.5, f"{theme}/{name} text")
-                self.assertGreaterEqual(build_wrapped.contrast(f["bg"], f["pop"]), 2.8, f"{theme}/{name} pop")
+        for theme in config.PALETTES:
+            pal = build_wrapped.palette(config.PALETTES[theme])
+            self.assertEqual(pal["warnings"], [], theme)    # text 4.5:1, highlight and muted 3:1 on the panel
+
+    def test_cards_share_the_palette(self):
+        import re
+        page, *_ = self.make()
+        self.assertIn("--panel: #111A33", page)
+        self.assertNotIn("--bg:#E2622E", page)
+        self.assertEqual(len(re.findall(r'data-card="[a-z_]+" [^>]*style="--bg:var\(--panel\)', page)), 22)
+        self.assertIn("--font-code: " + build_wrapped.CODE_STACK, page)
+        self.assertNotIn('class="grid"', page)
+        blueprint, *_ = self.make(brand={"theme": "blueprint"})
+        self.assertIn('<body class="grid">', blueprint)
+
+    def test_no_music_words(self):
+        import re
+        page, *_ = self.make()
+        visible = re.sub(r"<(style|script)[^>]*>.*?</\1>", "", page, flags=re.S)
+        visible = re.sub(r"<[^>]+>", " ", visible).lower()
+        for word in ("genre", "tracklist", "Biggest hit", "Unreleased", "instrument", "Glow-up", "most played",
+                     "in the vault", "loudest"):
+            self.assertNotIn(word.lower(), visible)
+        self.assertIn('data-card="genres"', page)       # keys stay, so settings keep working
+
+    def test_new_titles(self):
+        self.assertEqual({k: build_wrapped.TITLES[k] for k in ("genres", "tracklist", "biggest_hit", "unreleased",
+                          "glow_up")}, {"genres": "Top languages", "tracklist": "Commit log",
+                                        "biggest_hit": "Biggest ship", "unreleased": "Open branches",
+                                        "glow_up": "Before and after"})
+
+    def test_palette_switch_changes_colours_only(self):
+        import re
+        a, *_ = self.make()
+        strip = lambda p: re.sub(r"<body[^>]*>", "<body>", re.sub(r"<style>.*?</style>", "", p, flags=re.S))
+        for theme in ("blueprint", "foil", "graphite"):
+            b, *_ = self.make(brand={"theme": theme})
+            self.assertEqual(strip(a), strip(b), theme)
+
+    def test_a_hard_to_read_override_is_kept_and_warned(self):
+        _, _, facts, answers = self.make()
+        cfg = self.cfg(brand={"theme": "editor", "paper": "#1A2238"})
+        page, _, out = self.build_quiet(cfg, facts, answers)
+        self.assertIn("--text: #1A2238", page)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("warning:  colour text #1A2238"), lines[0])
+
+
+# a plausible value for every placeholder in nerd.FACTS; where one name takes two formats, keyed by format
+SAMPLE_VALUES = {
+    "word": "c0ffee", "time": {"text": "13:37", "clock": "02:47"}, "quip": "Leet o'clock.", "date": "2026-03-14",
+    "pi": 3.14159, "name": "New Year's Day", "n": 31, "cutoff": 16, "seconds": 9, "days": 23,
+    "back_on": "2026-08-04", "month": "2026-02", "months": 12, "total": 12, "novels": 2.1, "tokens": 38_400_000,
+    "uses": 4812, "tool": "Bash", "day": 256, "files": 147, "share": 0.61, "docs": 0, "commits": 642,
+    "minutes": 682, "film": "Titanic", "film_minutes": 194, "count": 14, "minute": 55, "hours": 22,
+    "sessions": 212, "git_hour": 9, "claude_hour": 16, "ratio": 10.2, "repos": 4,
+}
+
+
+def sample_value(name, fmt):
+    v = SAMPLE_VALUES[name]
+    return v[fmt] if isinstance(v, dict) else v
 
 
 class SkillPermissionsCase(unittest.TestCase):

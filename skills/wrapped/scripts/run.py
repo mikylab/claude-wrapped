@@ -73,6 +73,8 @@ def main(argv=None) -> int:
           + (f", {claude.get('sessions', 0)} Claude Code sessions" if claude else ", Claude usage off"))
     if facts.get("persona"):
         print(f"persona:  {persona.summary_line(facts['persona'])}")
+    if facts.get("nerd"):
+        print(f"nerd:     {facts['nerd'][0]['id']} ({len(facts['nerd'])} facts fired)")
 
     answers_file = out / "answers.json"
     answers = json.loads(answers_file.read_text(encoding="utf-8")) if answers_file.is_file() else {}

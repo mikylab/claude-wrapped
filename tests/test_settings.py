@@ -45,7 +45,7 @@ class SettingsCase(unittest.TestCase):
         return out
 
     def rendered(self) -> str:
-        return autoconfig.render_toml({"name": "Jordan Lee", "names": ["Jordan Lee"], "emails": ["jordan@example.com"],
+        return autoconfig.render_toml({"name": "Alex Taylor", "names": ["Alex Taylor"], "emails": ["alex@example.com"],
                                        "repos": [self.fx["transit"].as_posix(), self.fx["dashboards"].as_posix()],
                                        "start": "2026-01-01", "end": "2026-12-31"})
 
@@ -113,9 +113,9 @@ class SettingsCase(unittest.TestCase):
     def test_same_value_again_does_not_rewrite(self):
         out = self.folder(self.rendered())
         before = (out / "wrapped.toml").read_bytes()
-        code, text = self.run_cli(out, "set", "theme", "ember")
+        code, text = self.run_cli(out, "set", "theme", "editor")
         self.assertEqual(code, 0, text)
-        self.assertIn("already ember", text)
+        self.assertIn("already editor", text)
         self.assertEqual((out / "wrapped.toml").read_bytes(), before)
 
     def test_unknown_name_is_one_line_and_exit_2(self):
@@ -140,7 +140,7 @@ class SettingsCase(unittest.TestCase):
                 self.assertEqual((out / "wrapped.toml").read_bytes(), before)
 
     def test_a_file_that_fails_to_load_after_the_edit_is_restored(self):
-        broken = self.rendered().replace('theme = "ember"', 'theme = "pink"')
+        broken = self.rendered().replace('theme = "editor"', 'theme = "pink"')
         out = self.folder(broken)
         before = (out / "wrapped.toml").read_bytes()
         code, text = self.run_cli(out, "set", "preset", "strict")
@@ -169,7 +169,8 @@ class SettingsCase(unittest.TestCase):
                                   ("card-images", "false", ("outputs", "card_images", False)),
                                   ("video-seconds", "45", ("video", "seconds", 45)),
                                   ("music", "off", ("video", "music", False)),
-                                  ("theme", "neon", ("brand", "theme", "neon"))):
+                                  ("theme", "neon", ("brand", "theme", "editor")),
+                                  ("theme", "blueprint", ("brand", "theme", "blueprint"))):
             with self.subTest(name=name):
                 code, text = self.run_cli(out, "set", name, value)
                 self.assertEqual(code, 0, text)
@@ -199,9 +200,12 @@ class SettingsCase(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn((out / "wrapped.toml").as_posix(), text)
         for needle in ("2026-01-01", "strict", "repo names as aliases", "teammates hidden", "Claude usage off",
-                       "ember", "Letter", "30", "Commands", "/wrapped configure <name> <value>", "/wrapped check",
+                       "editor", "Letter", "30", "Commands", "/wrapped configure <name> <value>", "/wrapped check",
                        "/wrapped video", "/wrapped help", "video-seconds"):
             self.assertIn(needle, text)
+        self.assertIn("editor | foil | blueprint | graphite", text)
+        self.assertNotIn("ember", text)
+        self.assertEqual(self.run_cli(out, "set", "theme", "ember")[0], 0)
         self.assertNotIn("experimental", text)
         for name in ("transit-pipeline", "dashboards"):
             self.assertNotIn(name, text)

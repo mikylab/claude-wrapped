@@ -49,6 +49,12 @@ def _date(s) -> dt.date:
     return dt.date.fromisoformat(str(s))
 
 
+def _clock(hhmm) -> str:
+    """"02:47" -> "2:47 am", "13:37" -> "1:37 pm", "00:01" -> "12:01 am"."""
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    return f"{h % 12 or 12}:{m:02d} {'am' if h < 12 else 'pm'}"
+
+
 def _duration(minutes) -> str:
     h, m = divmod(int(minutes), 60)
     return " ".join(x for x in (f"{h} h" if h else "", f"{m} min" if m or not h else "") if x)
@@ -57,6 +63,17 @@ def _duration(minutes) -> str:
 def _model(model_id) -> str:
     """A model ID tidied mechanically: the vendor prefix and a trailing date are dropped, nothing is invented."""
     return re.sub(r"-\d{8}$", "", re.sub(r"^claude-", "", str(model_id)))
+
+
+def peak_week(by_week: dict) -> str:
+    """The Monday of the week with the most commits (a tie goes to the earlier week), from {monday: commits}."""
+    best = None
+    for monday in sorted(by_week):
+        if best is None or by_week[monday] > by_week[best]:
+            best = monday
+    if best is None:
+        raise ValueError("no weeks")
+    return best
 
 
 FORMATTERS = {
@@ -75,6 +92,11 @@ FORMATTERS = {
     "date_short": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}",
     "date_long": lambda v: f"{calendar.month_abbr[_date(v).month]} {_date(v).day}, {_date(v).year}",
     "year": lambda v: str(_date(v).year),
+    "year_short": lambda v: f"{_date(v).year % 100:02d}",
+    "clock": _clock,
+    "binary": lambda v: format(int(v), "b"),
+    # the busiest week's Monday as "Mar 16", from the whole {monday: commits} map, so the label's date is checked
+    "peak_week": lambda v: f"{calendar.month_abbr[_date(peak_week(v)).month]} {_date(peak_week(v)).day}",
 }
 
 

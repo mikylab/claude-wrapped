@@ -92,7 +92,7 @@ preset) and go straight to step 2. Don't ask for confirmation; they can run `/wr
 Edit `wrapped.toml` for them (repos, identities, window, `privacy.preset`, `brand.theme`, `outputs.cards`) and show
 the changed lines. Only ask follow-ups about what they raised. End by telling them to type `/wrapped` to build,
 and that next time single settings can be changed in one go, e.g. `/wrapped configure strict` or
-`/wrapped configure theme neon` (`/wrapped help` lists them all).
+`/wrapped configure theme blueprint` (`/wrapped help` lists them all).
 
 In either mode:
 
@@ -113,7 +113,11 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/run.py"
 One command: collects git and Claude Code facts, writes `facts.json`, builds `wrapped.html`, verifies every
 number on it, and saves one 1080x1920 PNG per card to `<out>/cards/`, plus `persona-square.png` and
 `teammate-square.png` (1080x1080). It prints counts only, and a `persona:` line with the animal and the three
-measures that picked it (share on busiest days, share in one repo, files per commit). When the page
+measures that picked it (share on busiest days, share in one repo, files per commit), and a `nerd:` line with the
+id of the fact on the cover and how many facts fired. The deck opens on the `{/wrapped}` cover (logo, persona,
+weekly graph, key stats, top projects and tools, and the rarest nerd-out fact); the **Nerd stats** card, just
+before the summary, lists the top five facts. A custom `outputs.cards` list doesn't gain `nerd` by itself: add
+`"nerd"` before `"summary"` if they want it. When the page
 verifies it prints a `link:` line (a `file:///` URL) and opens the page in the default browser (`outputs.open =
 false`, or `--no-open` for one run, turns that off). Pass `--out-dir` if step 1 used a different folder,
 `--no-card-images` to skip the PNGs. If it prints `FAILED` or `PROBLEM`, fix the cause and rerun; never hand over a
@@ -156,9 +160,11 @@ and the video if `outputs.video = false`:
     "principle": "a standing principle from their own decisions, in their words"
   }
   ```
-- **Look:** `brand.theme` = `ember`, `forest`, `terminal` or `neon`, or single colour overrides.
+- **Look:** `brand.theme` = `editor` (the default, "Editor night"), `foil`, `blueprint` or `graphite`, or single colour
+  overrides (`primary` is the highlight, `accent` the logo braces and frame, `ink` the card background, `paper` the
+  text). The old names `ember`, `terminal`, `neon` and `forest` still load.
 - **Cards:** cut or reorder with `outputs.cards`.
-- **Role and team** on the intro card, a different date window, more repos.
+- **Role and team** on the cover, a different date window, more repos.
 - **Save defaults** for next year to `~/.claude/wrapped/config.toml`.
 
 Never edit numbers in `wrapped.html` by hand: change the settings or answers and rerun.
@@ -212,6 +218,6 @@ ffmpeg.
 
 ### 7. Before you finish
 
-State what the page does not cover: what is in uncommitted or unpushed work, beyond the counts on the Unreleased
-card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped (by reason only when aliases are on),
+State what the page does not cover: what is in uncommitted or unpushed work, beyond the counts on the Open
+branches card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped (by reason only when aliases are on),
 redactions applied).
