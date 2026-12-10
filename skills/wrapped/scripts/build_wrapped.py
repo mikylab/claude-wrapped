@@ -146,6 +146,25 @@ def window_label(K: Claims) -> str:
     return f'{K.show("window.start", "date_long")} to {K.show("window.end", "date_long")}'
 
 
+HISTORY_SLACK_DAYS = 31   # a first session within a month of the window's start is just when you started
+
+
+def claude_starts_late(first_day, window_start) -> bool:
+    """True when the Claude Code history on disk starts well after the window does: Claude Code deletes session
+    files older than cleanupPeriodDays (30 by default), so the Claude numbers cover less than the git ones."""
+    try:
+        return (dt.date.fromisoformat(first_day) - dt.date.fromisoformat(window_start)).days > HISTORY_SLACK_DAYS
+    except (TypeError, ValueError):
+        return False
+
+
+def claude_since(K: Claims) -> str:
+    """'Since Mar 3. ' for the fine print of a Claude card when its history starts late, else ''."""
+    if not claude_starts_late(K.get("claude.first_day", default=None), K.get("window.start")):
+        return ""
+    return f'Since {K.show("claude.first_day", "date_short")}, the oldest Claude Code history kept. '
+
+
 # ---------- cards: each returns (html, None) or (None, reason skipped) ----------
 
 # the {/wrapped} mark: braces in --tok, the slash in --tok2, the word in --text; read aloud as one word
@@ -391,8 +410,9 @@ def card_models(K: Claims):
         return None, "Claude usage is off or no model was recorded"
     stack = band_stack(K, [(f"claude.models.{i}.model", "model", f"claude.models.{i}.share", m["share"])
                            for i, m in enumerate(models)])
-    return f'''<div class="bands-head"><p class="say">Your year by model</p>
-<p class="fine" style="margin-top:2cqw">Share of Claude's replies, by model.</p></div>
+    since = claude_since(K)
+    return f'''<div class="bands-head"><p class="say">{"Your models" if since else "Your year by model"}</p>
+<p class="fine" style="margin-top:2cqw">{since}Share of Claude's replies, by model.</p></div>
 {stack}''', None
 
 
@@ -451,7 +471,7 @@ def card_instruments(K: Claims):
     grouped = " MCP tools grouped by server." if any(t.get("mcp") for t in tools) else ""
     return f'''<p class="say">Your top tools</p>
 <ol class="ranks">{rows}</ol>
-<p class="fine push">Claude Code&rsquo;s most-called tools.{grouped} Names only, never what went in.</p>''', None
+<p class="fine push">{claude_since(K)}Claude Code&rsquo;s most-called tools.{grouped} Names only, never what went in.</p>''', None
 
 
 def card_tokens(K: Claims):
@@ -465,7 +485,7 @@ def card_tokens(K: Claims):
     return f'''<p class="say">Claude wrote you</p>
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
 <p class="say">{what}.</p>
-<p class="fine push">{K.show("claude.tokens.output_tokens", "compact")} output tokens, at about
+<p class="fine push">{claude_since(K)}{K.show("claude.tokens.output_tokens", "compact")} output tokens, at about
 {K.show("claude.tokens_human.tokens_per_novel")} per novel and {K.show("claude.tokens_human.tokens_per_page")} per page.
 A sense of scale, not a word count.</p>''', None
 
@@ -571,7 +591,8 @@ def card_claude(K: Claims):
     if not K.has("claude.sessions"):
         return None, "Claude usage is off or there were no sessions in the window"
     n = K.show("claude.sessions")
-    lines = []
+    since = claude_since(K)
+    lines = [since.strip()] if since else []
     if K.has("claude.top_tools.0.uses"):
         lines.append(f'Most used tool: {e(K.show("claude.top_tools.0.tool", "text"))}, '
                      f'{K.show("claude.top_tools.0.uses")} {plural(K.get("claude.top_tools.0.uses"), "time")}.')

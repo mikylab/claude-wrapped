@@ -41,20 +41,14 @@ def problem(exc: Exception, target: Path) -> str | None:
     return None
 
 
-HISTORY_SLACK_DAYS = 31   # a first session within a month of the window's start is just when you started
-
-
 def history_note(claude: dict | None, window: dict) -> str | None:
     """One line when the Claude Code history on disk starts well after the window: Claude Code deletes session
     files older than cleanupPeriodDays (30 by default), so the Claude cards cover only what is left."""
     import datetime as dt
-    try:
-        first = dt.date.fromisoformat((claude or {})["first_day"])
-        start = dt.date.fromisoformat(window["start"])
-    except (KeyError, TypeError, ValueError):
+    first_day, start_day = (claude or {}).get("first_day"), (window or {}).get("start")
+    if not build_wrapped.claude_starts_late(first_day, start_day):
         return None
-    if (first - start).days <= HISTORY_SLACK_DAYS:
-        return None
+    first, start = dt.date.fromisoformat(first_day), dt.date.fromisoformat(start_day)
     return (f"your Claude Code history starts {first:%b} {first.day}, not {start:%b} {start.day}: Claude Code "
             f"deletes sessions after cleanupPeriodDays (30 days by default), so the Claude cards cover only what "
             f"is left. For a full year next time, add \"cleanupPeriodDays\": 400 to ~/.claude/settings.json")

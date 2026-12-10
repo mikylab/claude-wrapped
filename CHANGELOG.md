@@ -6,7 +6,8 @@
 - **Claude Code keeps 30 days of history by default** (`cleanupPeriodDays`), so the Claude cards can cover less
   than the year. The README says so up front, and `run.py` prints a `claude:` line when your Claude history starts
   more than a month after the window, with the setting that keeps a full year next time. `facts.json` gains
-  `claude.first_day`.
+  `claude.first_day`. In that case the Claude cards (You and Claude, top tools, models, tokens) say "Since Mar 3"
+  in their fine print, and the models card is titled "Your models" instead of "Your year by model".
 
 ## 0.5.0
 
