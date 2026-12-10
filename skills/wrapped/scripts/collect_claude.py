@@ -323,6 +323,8 @@ def collect(cfg: dict, home: Path) -> dict:
     return {
         "sessions": len(sessions),
         "active_days": len(days),
+        # the earliest day still on disk: Claude Code deletes sessions after cleanupPeriodDays (30 by default)
+        "first_day": days[0].isoformat(),
         "longest_streak_days": best,
         "prompts": prompts,
         "assistant_turns": sum(s["turns"] for s in sessions.values()),

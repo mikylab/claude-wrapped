@@ -221,5 +221,8 @@ ffmpeg.
 ### 7. Before you finish
 
 State what the page does not cover: what is in uncommitted or unpushed work, beyond the counts on the Open
-branches card (`loose_ends` in `facts.json`), repos not included, work done outside git. Show the `privacy_manifest` in one or two lines (preset, repos skipped (by reason only when aliases are on),
+branches card (`loose_ends` in `facts.json`), repos not included, work done outside git. If step 2 printed a
+`claude:` line, pass it on in one sentence: Claude Code deletes sessions after `cleanupPeriodDays` (30 days by
+default), so the Claude cards start on that date, and adding `"cleanupPeriodDays": 400` to
+`~/.claude/settings.json` keeps a full year for next time. Offer to make that change; don't make it unasked. Show the `privacy_manifest` in one or two lines (preset, repos skipped (by reason only when aliases are on),
 redactions applied).

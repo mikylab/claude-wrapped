@@ -5,6 +5,8 @@
 **Status:** 0.5 is a beta, installed from GitHub (commands under [Install](#install)). What changed in each
 version: [CHANGELOG.md](CHANGELOG.md).
 
+<img src="examples/sample.gif" width="300" alt="A tap through ten sample cards, built from invented data: the {/wrapped} cover, total commits, top languages, the clock, the streak, the year with Claude, the code personality (a Methodical Pipeline Builder ant in a hard hat), the ideal teammate, nerd stats and the summary">
+
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
 1. **A Wrapped story page.** A tap-through, phone-shaped HTML deck of up to 22 cards, opening on a `{/wrapped}` cover, plus one 1080×1920 PNG per
@@ -28,7 +30,10 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 | `/wrapped video` | Makes the video (needs Playwright and ffmpeg) |
 | `/wrapped help` | Lists your settings and every command |
 
-![A sample {/wrapped} cover, built from invented data: the logo and year, a Methodical Pipeline Builder persona with an ant in a hard hat, a graph of commits per week with the busiest week picked out, three key stats, top projects and tools, and a nerd-out fact](examples/sample_card.png)
+**Claude Code keeps only 30 days of history by default.** It deletes session files older than
+`cleanupPeriodDays` (30 unless you changed it), so the Claude cards cover only what is still on your machine;
+your git history always covers the whole year. For a full year next time, add `"cleanupPeriodDays": 400` to
+`~/.claude/settings.json` now. `/wrapped` tells you when your Claude history starts later than the window.
 
 ## The cards
 

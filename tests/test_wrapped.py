@@ -125,6 +125,20 @@ class WrappedCase(unittest.TestCase):
         self.assertNotIn("this year", page)
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
+    def test_claude_cards_say_when_their_history_starts(self):
+        # the fixture's Claude history starts Mar 3, two months into the year: git covers more, so the cards say so
+        page, _, facts, answers = self.make()
+        for key in ("claude", "instruments", "models", "tokens"):
+            self.assertIn("Since Mar 3", self.card(page, key), key)
+        self.assertIn("Your models", self.card(page, "models"))
+        self.assertNotIn("Since Mar 3", self.card(page, "total"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+        # within a month of the window's start it is just when they started, so no note
+        page, _, facts, answers = self.make(window={"start": "2026-03-01", "end": "2026-12-31", "timezone": "UTC"})
+        self.assertNotIn("Since Mar 3", page)
+        self.assertIn("Your year by model", self.card(page, "models"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+
     def test_graph_is_the_same_size_whatever_the_window_length(self):
         # the viewBox (so the rendered height and the label's size) must not follow the number of weeks
         import re

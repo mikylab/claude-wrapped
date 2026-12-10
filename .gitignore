@@ -15,5 +15,6 @@ out/
 /review.pdf
 *.mp4
 *.gif
+!examples/sample.gif
 .env
 .env.*
