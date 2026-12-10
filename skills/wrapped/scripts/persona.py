@@ -163,4 +163,5 @@ def summary_line(p: dict) -> str:
     """One console line with the three measures, for sanity-checking the thresholds across a team."""
     s = p["style"]
     return (f"{p['animal']} ({s['rhythm']}, {s['range']}, {s['size']}: {round(p['rhythm_share'] * 100)}% on busiest "
-            f"days, {round(p['range_share'] * 100)}% in one repo, {p['files_per_commit']:g} files per commit)")
+            f"days, {round(p['range_share'] * 100)}% in one repo, {p['files_per_commit']:g} "
+            f"{'file' if p['files_per_commit'] == 1 else 'files'} per commit)")

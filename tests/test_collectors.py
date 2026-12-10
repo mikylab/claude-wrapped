@@ -397,6 +397,9 @@ class TestMergedCopiesCountOnce(FixtureCase):
     def make_repo(self, name: str) -> Path:
         repo = self.tmp / name
         make_fixtures._init(repo)
+        # merge and rebase want an identity of their own; CI runners have no global one
+        make_fixtures._git(repo, "config", "user.name", self.ME[0])
+        make_fixtures._git(repo, "config", "user.email", self.ME[1])
         make_fixtures._commit(repo, self.ME, "2026-03-01T10:00:00+00:00", "base", {"a.py": "a\n"})
         make_fixtures._git(repo, "switch", "-q", "-c", "feat")
         make_fixtures._commit(repo, self.ME, "2026-03-02T10:00:00+00:00", "feat one", {"b.py": "b\n"})
