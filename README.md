@@ -2,7 +2,7 @@
 
 <img src="assets/icon.png" width="96" alt="The /wrapped icon: {/} in violet and mint on a dark navy square">
 
-**Status:** 0.4 is a beta, installed from GitHub (commands under [Install](#install)).
+**Status:** 0.4.1 is a beta, installed from GitHub (commands under [Install](#install)).
 
 Your year of work, wrapped. A Claude Code plugin that turns your git history and Claude Code usage into:
 
@@ -28,6 +28,28 @@ and the video are built only when you ask, so a plain `/wrapped` stays fast.
 | `/wrapped help` | Lists your settings and every command |
 
 ![A sample {/wrapped} cover, built from invented data: the logo and year, a Methodical Pipeline Builder persona with an ant in a hard hat, a graph of commits per week with the busiest week picked out, three key stats, top projects and tools, and a nerd-out fact](examples/sample_card.png)
+
+## What's new in 0.4.1
+
+Fixes from a review of 0.4:
+
+- **Correct counts.** A squash-merged or rebase-merged branch that is still around (locally or as `origin/…`) no
+  longer counts its commits a second time. On git older than 2.31 (Ubuntu 20.04, RHEL 8) every repo is read, not
+  only the first. Claude Code days and streaks count every day a resumed session was used. Subagent transcripts
+  now count, a reply's tokens use its final count, and prompts are only what you typed (not subagent briefs,
+  compaction summaries or command output). `longest_session_minutes` (wall clock) is gone from `facts.json`;
+  `longest_sitting` was already what the page shows.
+- **The number check is stricter.** A number shown twice on a card needs two claims, a claimed number must be on
+  the card as a whole number (a "1" no longer matches inside "312"), and a number outside every card fails.
+- **No "0%" beside "1 commit".** A small share shows as "under 1%" and nearly all as "over 99%".
+- **Windows-friendly files.** `wrapped.toml`, `answers.json` and `review.md` saved with a byte order mark (Notepad,
+  PowerShell 5.1) load; a typo in `answers.json` or a `review.md` not saved as UTF-8 is one line, not a traceback.
+- **Settings.** `emails = "me@x.com"` where a list belongs is an error that shows the fix, instead of a silent
+  zero.
+- **Year in Review.** A number marked ⚠ or under `## Unconfirmed` is not listed again; numbers in `~~~` code blocks
+  are ignored.
+- **Privacy.** A Claude Code session in your home folder, or with no working folder, is kept as "Other folders",
+  so your user name or a whole path never becomes a project name.
 
 ## What's new in 0.4
 
@@ -215,8 +237,9 @@ one command to run yourself (it starts with `!`) and carries on from its output.
 **Hard limits (no setting can change these)**
 - Never opens `.env` files, credentials, keys or token files.
 - Reads Claude Code transcripts for **metadata only**: timestamps, session IDs, the working folder, model, token
-  counts and tool *names*, plus message IDs used only to count each reply once. The working folder is only
-  compared with your repo paths; only a repo or folder name is kept. Prompt text, replies, tool inputs and tool results are never copied. `history.jsonl` is never opened.
+  counts and tool *names*, plus message IDs used only to count each reply once and flags that tell a typed prompt
+  from a subagent's brief. The working folder is only compared with your repo paths; only a repo or folder name
+  is kept, and your home folder is kept as "Other folders". Prompt text, replies, tool inputs and tool results are never copied. `history.jsonl` is never opened.
   For `settings.json`, only key names are read, never values.
 - Your repos are read-only: no commits, pushes or branch changes.
 - A built-in redaction pass removes emails, 9-digit IDs, SSN-shaped numbers and token-shaped strings from any text

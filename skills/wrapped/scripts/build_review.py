@@ -235,8 +235,19 @@ def _canon(n: str) -> str:
 
 
 def unconfirmed_numbers(md: str, facts: dict, answers: dict) -> list[str]:
-    """Numbers written in the prose that appear nowhere in facts.json or answers.json, in reading order."""
-    text = re.sub(r"`[^`]*`", " ", md)
+    """Numbers written in the prose that appear nowhere in facts.json or answers.json, in reading order.
+
+    Already marked ones are left out: a line with ⚠ and everything under an "Unconfirmed" heading."""
+    text = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,}).*?(^ {0,3}\1[ \t]*$|\Z)", " ", md)  # fenced code, ``` or ~~~
+    kept, marked = [], False
+    for line in text.splitlines():
+        heading = re.match(r"\s{0,3}#{1,6}\s+(.*)", line)
+        if heading:
+            marked = heading.group(1).strip().lower().startswith("unconfirmed")
+        elif not marked and "⚠" not in line:
+            kept.append(line)
+    text = "\n".join(kept)
+    text = re.sub(r"`[^`]*`", " ", text)
     text = re.sub(r"\]\([^)]*\)", "]", text)                               # link targets
     text = re.sub(r"(?m)^\s*\d{1,9}[.)]\s", "", text)                       # ordered-list markers
     known = _known_numbers(facts, answers)
@@ -420,7 +431,7 @@ def main(argv=None) -> int:
         return 1
     try:
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8"))
+        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8-sig"))
                    if (out / "answers.json").is_file() else {})
     except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
         print(f"review:   could not read facts.json or answers.json in {out.as_posix()}: {exc}")
@@ -436,9 +447,15 @@ def main(argv=None) -> int:
     if not source.is_file():
         print(f"review:   no review.md in {out.as_posix()}: run with --init for the headings, then write it")
         return 1
-    md = source.read_text(encoding="utf-8")
+    try:
+        # utf-8-sig: Notepad and PowerShell 5.1 start the file with a byte order mark, which would hide the first heading
+        md = source.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        print(f"review:   {source.as_posix()} is not saved as UTF-8. Save it as UTF-8 (in Notepad: Save as, "
+              f"Encoding: UTF-8), then run again")
+        return 1
     page = build(cfg, facts, answers, md)
-    result = verify.verify(page, facts, answers) if 'data-card="review_numbers"' in page else \
+    result = verify.verify(page, facts, answers, outside=False) if 'data-card="review_numbers"' in page else \
         {"ok": True, "claims": 0, "problems": []}
     for line in result["problems"]:
         print("PROBLEM", line)
@@ -450,7 +467,9 @@ def main(argv=None) -> int:
     loose = unconfirmed_numbers(md, facts, answers)
     if loose:
         print(f"review:   {len(loose)} unconfirmed {plural(len(loose), 'number')} in your prose, in neither facts.json "
-              f"nor answers.json: {', '.join(loose)}. Confirm each one, or mark it as unconfirmed.")
+              f"nor answers.json: {', '.join(loose)}. Confirm each one, or mark it unconfirmed (a line with ⚠, or "
+              f"under ## Unconfirmed). This check is partial: a number that happens to appear in the facts passes, "
+              f"so read the numbers too.")
     found = browsermod.find_browser(cfg)
     try:
         printed = bool(found) and browsermod.print_pdf(found, out / "review.html", out / "review.pdf")

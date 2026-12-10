@@ -76,12 +76,24 @@ def peak_week(by_week: dict) -> str:
     return best
 
 
+def _pct(v: float) -> str:
+    """A share as a whole percent, except that a little is never 0% and nearly all is never 100%: "1 commit
+    touched tests" next to "0% of your commits" reads as a contradiction. Words, not "<1%": the value goes into
+    HTML as it is."""
+    n = round(v * 100)
+    if n == 0 and v > 0:
+        return "under 1%"
+    if n == 100 and v < 1:
+        return "over 99%"
+    return f"{n}%"
+
+
 FORMATTERS = {
     "duration": _duration,
     "model": _model,
     "decimal1": lambda v: f"{float(v):.1f}".removesuffix(".0"),
     "int": lambda v: f"{int(v):,}",
-    "pct": lambda v: f"{round(float(v) * 100)}%",
+    "pct": lambda v: _pct(float(v)),
     # rounded down, for a share under a cut-off: 49.7% must not print as the 50% it falls short of
     "pct_down": lambda v: f"{math.floor(round(float(v) * 100, 6))}%",
     "hour12": _hour12,

@@ -551,7 +551,9 @@ def card_quality(K: Claims):
     if not K.has("git.totals.commits_touching_tests"):
         return None, "none of your commits touched test files"
     n = K.show("git.totals.commits_touching_tests")
-    filled = round(float(K.get("git.totals.test_commit_share")) * 100)
+    share = float(K.get("git.totals.test_commit_share"))
+    # at least one block for any test commit, and one left dark unless every commit touched tests
+    filled = min(99, max(1, round(share * 100))) if 0 < share < 1 else round(share * 100)
     dots = "".join(f'<i class="{"on" if i < filled else ""}"></i>' for i in range(100))
     return f'''<p class="say">You kept the safety net up</p>
 <div class="hundred" aria-hidden="true">{dots}</div>

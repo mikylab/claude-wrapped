@@ -533,6 +533,44 @@ class WrappedCase(unittest.TestCase):
         result = verify.verify(tampered, facts, answers)
         self.assertFalse(result["ok"])
 
+    def test_verify_counts_each_number_and_matches_whole_numbers(self):
+        def page(card_html: str, claims: list[dict]) -> str:
+            return (f'<html><body><section data-card="c">{card_html}</section>'
+                    f'<script type="application/json" id="wrapped-claims">{json.dumps(claims)}</script>'
+                    f'</body></html>')
+        facts = {"git": {"totals": {"commits": 312}, "repo_count": 1}}
+        claims = [{"card": "c", "source": "facts", "path": "git.totals.commits", "fmt": "int", "shown": "312"},
+                  {"card": "c", "source": "facts", "path": "git.repo_count", "fmt": "int", "shown": "1"}]
+        self.assertTrue(verify.verify(page("312 commits across 1 repo", claims), facts, {})["ok"])
+        # one 312 is backed, not two; and the claimed "1" is not inside "312"
+        bad = verify.verify(page("312 commits across 312 repos", claims), facts, {})
+        self.assertFalse(bad["ok"])
+        self.assertTrue(any('"1"' in p and "not on the card" in p for p in bad["problems"]), bad["problems"])
+        self.assertTrue(any('"312"' in p and "not backed" in p for p in bad["problems"]), bad["problems"])
+        # a number between cards has no claim that could back it
+        outside = page("312 commits across 1 repo", claims).replace("<script", "<div>9000 commits</div><script")
+        self.assertFalse(verify.verify(outside, facts, {})["ok"])
+
+    def test_quality_card_never_says_0_percent_beside_a_test_commit(self):
+        _, _, facts, answers = self.make()
+        for n, share, label, lit in ((1, 1 / 300, "under 1%", 1), (299, 299 / 300, "over 99%", 99)):
+            f = copy.deepcopy(facts)
+            f["git"]["totals"].update(commits_touching_tests=n, test_commit_share=share)
+            page, _ = build_wrapped.build(self.cfg(outputs={"cards": ["quality"]}), f, answers)
+            card = page.split('data-card="quality"')[1].split("</section>")[0]
+            self.assertIn(f'<span class="pop">{label}</span>', card)
+            self.assertEqual(card.count('<i class="on">'), lit)
+            self.assertEqual(verify.verify(page, f, answers)["problems"], [])
+
+    def test_verify_whole_number_matching(self):
+        self.assertTrue(verify.on_card("1", "across 1 repo"))
+        self.assertFalse(verify.on_card("1", "across 312 repos"))
+        self.assertFalse(verify.on_card("2.1", "12.15 novels"))
+        self.assertTrue(verify.on_card("2.1", "2.1 novels."))
+        self.assertTrue(verify.on_card("45 min", "a 45 min sitting"))
+        self.assertTrue(verify.on_card("1,200", "1,200 commits"))
+        self.assertFalse(verify.on_card("200", "1,200 commits"))
+
     def cfg(self, **over):
         over.setdefault("window", {"timezone": "UTC"})
         return config.load(self.fx["config"], overrides=over, user_config=None)

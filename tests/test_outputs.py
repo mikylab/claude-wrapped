@@ -4,12 +4,15 @@ Anything that needs a browser or ffmpeg skips when it is absent or cannot render
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills" / "wrapped" / "scripts"))
@@ -421,6 +424,22 @@ class TestCardImages(OutputCase):
         lines = [ln for ln in buf.getvalue().splitlines() if ln.startswith("nerd:")]
         self.assertEqual(lines, [f'nerd:     {facts["nerd"][0]["id"]} ({len(facts["nerd"])} facts fired)'])
 
+    def test_run_answers_with_a_byte_order_mark_or_a_typo(self):
+        import run
+        out = self.tmp / "run answers"
+        out.mkdir()
+        shutil.copy(self.fx["config"], out / "wrapped.toml")
+        args = ["--out-dir", str(out), "--claude-home", str(self.fx["claude_home"]), "--no-card-images", "--no-open"]
+        (out / "answers.json").write_text('{"principle": "Ship small"}', encoding="utf-8-sig")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(run.main(args), 0, buf.getvalue())
+        (out / "answers.json").write_text('{"principle": "Ship small",}', encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(run.main(args), 2)
+        self.assertIn("answers.json is not valid JSON", buf.getvalue())
+
     def test_deck_script_keys_motion_and_empty_deck(self):
         script = self.page.split("<script>")[-1]
         # Space on a focused button presses it, and a focused field keeps its keys: the deck stands aside first
@@ -533,9 +552,11 @@ class TestReview(OutputCase):
 
     def test_numbers_page_is_verified(self):
         page = self.br.build(self.cfg, self.facts, self.answers, REVIEW_MD)
-        result = verify.verify(page, self.facts, self.answers)
+        result = verify.verify(page, self.facts, self.answers, outside=False)
         self.assertEqual(result["problems"], [])
         self.assertGreater(result["claims"], 8)
+        # the prose is the person's own words, outside the numbers card: the Wrapped-page rule would reject it
+        self.assertFalse(verify.verify(page, self.facts, self.answers)["ok"])
         for needle in ("By the numbers", "Alex Taylor", "Data Engineer", "transit-pipeline", "size: Letter",
                        "co-written with Claude", "Claude Code sessions"):
             self.assertIn(needle, page)
@@ -543,7 +564,7 @@ class TestReview(OutputCase):
             self.assertNotIn(needle, page)
         tampered = page.replace(">27</b>", ">1,200</b>", 1)
         self.assertNotEqual(tampered, page)
-        self.assertFalse(verify.verify(tampered, self.facts, self.answers)["ok"])
+        self.assertFalse(verify.verify(tampered, self.facts, self.answers, outside=False)["ok"])
 
     def test_numbers_page_follows_privacy_and_paper(self):
         cfg = config.load(self.fx["config"], user_config=None, overrides={
@@ -554,7 +575,7 @@ class TestReview(OutputCase):
         self.assertIn("Project A", page)
         self.assertNotIn("transit-pipeline", page)
         self.assertNotIn("Claude Code sessions", page)
-        self.assertTrue(verify.verify(page, facts, {})["ok"])
+        self.assertTrue(verify.verify(page, facts, {}, outside=False)["ok"])
 
     def test_brand_font_cannot_break_out_of_the_style(self):
         import copy
@@ -565,13 +586,36 @@ class TestReview(OutputCase):
         self.assertNotIn("<", style)
         self.assertNotIn("<script>alert", page)
         self.assertIn('font: 9pt "Evilstylescriptalert1script", system-ui', style)
-        self.assertTrue(verify.verify(page, self.facts, self.answers)["ok"])
+        self.assertTrue(verify.verify(page, self.facts, self.answers, outside=False)["ok"])
 
     def test_unconfirmed_numbers(self):
         got = self.br.unconfirmed_numbers(REVIEW_MD, self.facts, self.answers)
-        # 40 and 6 are in the person's answers; 2027 and 85 are in nothing; list markers are not numbers
-        self.assertEqual(got, ["85", "2027"])
+        # 40 and 6 are in the person's answers; 2027 is in nothing; 85 is marked ⚠ already; list markers are not
+        self.assertEqual(got, ["2027"])
         self.assertEqual(self.br.unconfirmed_numbers("I made 12 commits, 17% on tests.", self.facts, {}), [])
+
+    def test_marked_numbers_and_code_blocks_are_not_flagged_again(self):
+        md = ("## Impact\n\nCut costs by 4321 dollars.\n\n- ⚠ 450 users (unconfirmed)\n\n"
+              "~~~\nexit 98765\n~~~\n\n```sh\nsleep 55555\n```\n\n## Unconfirmed\n\n- 7777 riders\n\n"
+              "## Professional Growth\n\nMentored 6543 people.\n")
+        self.assertEqual(self.br.unconfirmed_numbers(md, self.facts, {}), ["4321", "6543"])
+
+    def test_review_md_with_a_byte_order_mark_or_another_encoding(self):
+        out = self.tmp / "review-bom"
+        out.mkdir()
+        for name in ("wrapped.toml", "facts.json"):
+            shutil.copy(self.out / name, out / name)
+        (out / "review.md").write_text("## Year in Summary\n\nA good year.\n", encoding="utf-8-sig")
+        with mock.patch.object(self.br.browsermod, "find_browser", lambda cfg: None):
+            self.assertEqual(self.br.main(["--out-dir", str(out)]), 0)
+        page = (out / "review.html").read_text(encoding="utf-8")
+        self.assertNotIn("## Year in Summary", page)
+        self.assertIn("Year in Summary</h2>", page)
+        (out / "review.md").write_bytes("## Café work\n".encode("cp1252"))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(self.br.main(["--out-dir", str(out)]), 1)
+        self.assertIn("not saved as UTF-8", buf.getvalue())
 
     def test_init_writes_headings_once(self):
         out = self.tmp / "review-init"

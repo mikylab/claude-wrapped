@@ -361,6 +361,46 @@ class TestGitCollector(FixtureCase):
                                               capture_output=True, text=True).stdout)
 
 
+class TestMergedCopiesCountOnce(FixtureCase):
+    """A squash or rebase merge leaves the old branch's commits behind under other hashes: the work counts once."""
+    ME = ("Me Person", "me@example.com")
+
+    def make_repo(self, name: str) -> Path:
+        repo = self.tmp / name
+        make_fixtures._init(repo)
+        make_fixtures._commit(repo, self.ME, "2026-03-01T10:00:00+00:00", "base", {"a.py": "a\n"})
+        make_fixtures._git(repo, "switch", "-q", "-c", "feat")
+        make_fixtures._commit(repo, self.ME, "2026-03-02T10:00:00+00:00", "feat one", {"b.py": "b\n"})
+        make_fixtures._commit(repo, self.ME, "2026-03-03T10:00:00+00:00", "feat two", {"c.py": "c\n"})
+        make_fixtures._git(repo, "switch", "-q", "main")
+        make_fixtures._commit(repo, self.ME, "2026-03-03T12:00:00+00:00", "main moves on", {"d.py": "d\n"})
+        return repo
+
+    def commits(self, repo: Path) -> int:
+        f = collect_git.collect(self.cfg(repos={"include": [repo.as_posix()], "exclude": []},
+                                         identity={"names": [self.ME[0]], "emails": [self.ME[1]]}))
+        return f["totals"]["commits"]
+
+    def test_squash_merge_with_the_old_branch_still_there(self):
+        repo = self.make_repo("squashed")
+        make_fixtures._git(repo, "merge", "-q", "--squash", "feat")
+        make_fixtures._git(repo, "commit", "-q", "-m", "Feat (#7)", env=make_fixtures._as(
+            self.ME, "2026-03-04T10:00:00+00:00"))
+        self.assertEqual(self.commits(repo), 3)          # base, main moves on, the squash; not feat one/two too
+
+    def test_unmerged_branch_still_counts(self):
+        self.assertEqual(self.commits(self.make_repo("unmerged")), 4)
+
+    def test_rebase_merge_with_the_old_branch_still_there(self):
+        repo = self.make_repo("rebased")
+        make_fixtures._git(repo, "switch", "-q", "-c", "copy", "feat")
+        make_fixtures._git(repo, "rebase", "-q", "main", env=make_fixtures._as(self.ME, "2026-03-05T10:00:00+00:00"))
+        make_fixtures._git(repo, "switch", "-q", "main")
+        make_fixtures._git(repo, "merge", "-q", "--ff-only", "copy")
+        make_fixtures._git(repo, "branch", "-q", "-D", "copy")
+        self.assertEqual(self.commits(repo), 4)          # feat one/two once, though feat still has the originals
+
+
 class TestAliasLeaks(FixtureCase):
     REAL_NAMES = ["transit-pipeline", "dashboards", "dotfiles", "not-a-repo", "broken", "Transit Pipeline",
                   "feature/unfinished", "main",                      # branches
@@ -565,7 +605,7 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual(f["tokens"]["input_tokens"], 4400)
         self.assertEqual(f["tokens"]["output_tokens"], 251_000)
         self.assertEqual(f["tokens"]["cache_read_input_tokens"], 3000)
-        self.assertEqual(f["longest_session_minutes"], 140)
+        self.assertNotIn("longest_session_minutes", f)     # wall clock, inflated by resumes: longest_sitting instead
         self.assertEqual(f["claude_code_versions"], {"first": "2.1.100", "last": "2.1.300", "count": 3})
         self.assertEqual(f["projects"], [{"project": "transit-pipeline", "sessions": 3},
                                          {"project": "dashboards", "sessions": 1}])
@@ -615,6 +655,80 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual((f["sessions"], f["prompts"], f["assistant_turns"]), (1, 2, 1))
         self.assertEqual(f["filtered_out_records"], 5)
 
+    def _write(self, home: Path, rel: str, lines: list[dict]):
+        p = home / "projects" / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("w", encoding="utf-8") as fh:
+            for ln in lines:
+                fh.write(json.dumps(ln) + "\n")
+
+    def _collect(self, home: Path):
+        return collect_claude.collect(self.cfg(window={"timezone": "UTC"}), home)
+
+    def test_home_folder_and_missing_cwd_never_become_a_project_name(self):
+        home = self.tmp / "home-label"
+        user_home = str(Path.home())
+        rec = lambda sid, ts, cwd=None: {"type": "user", "sessionId": sid, "timestamp": ts,  # noqa: E731
+                                         **({"cwd": cwd} if cwd else {}), "message": {"content": "x"}}
+        self._write(home, "C--Users-someone/h1.jsonl", [rec("h1", "2026-04-01T10:00:00Z", user_home)])
+        self._write(home, "C--Users-someone-secret-path/n1.jsonl", [rec("n1", "2026-04-02T10:00:00Z")])
+        self._write(home, "C--work-plain/p1.jsonl", [rec("p1", "2026-04-03T10:00:00Z", "C:/work/plain")])
+        f = self._collect(home)
+        names = {p["project"] for p in f["projects"]}
+        self.assertEqual(names, {"Other folders", "plain"})
+        self.assertNotIn(Path.home().name, json.dumps(f["projects"]))
+        self.assertNotIn("secret-path", json.dumps(f))
+
+    def test_active_days_count_every_day_of_a_resumed_session(self):
+        home = self.tmp / "days"
+        lines = [{"type": "user", "sessionId": "d1", "timestamp": f"2026-04-0{d}T10:00:00Z", "cwd": "C:/work/x",
+                  "message": {"content": "x"}} for d in (1, 2, 3, 4)]
+        self._write(home, "C--work-x/d1.jsonl", lines)
+        f = self._collect(home)
+        self.assertEqual((f["active_days"], f["longest_streak_days"]), (4, 4))
+
+    def test_subagent_transcripts_count_but_their_briefs_are_not_prompts(self):
+        home = self.tmp / "subagents"
+        base = {"sessionId": "m1", "cwd": "C:/work/x"}
+        self._write(home, "C--work-x/m1.jsonl", [
+            {**base, "type": "user", "timestamp": "2026-04-01T10:00:00Z", "message": {"content": "typed"}},
+            {**base, "type": "user", "timestamp": "2026-04-01T10:00:01Z", "isMeta": True, "message": {"content": "m"}},
+            {**base, "type": "user", "timestamp": "2026-04-01T10:00:02Z", "isCompactSummary": True,
+             "message": {"content": "summary"}},
+        ])
+        self._write(home, "C--work-x/m1/subagents/agent-1.jsonl", [
+            {**base, "type": "user", "isSidechain": True, "timestamp": "2026-04-01T10:01:00Z",
+             "message": {"content": "brief"}},
+            {**base, "type": "assistant", "isSidechain": True, "timestamp": "2026-04-01T10:02:00Z",
+             "message": {"model": "claude-haiku-5-5", "id": "msg_sub", "usage": {"output_tokens": 700},
+                         "content": [{"type": "tool_use", "id": "tu1", "name": "Grep", "input": {}}]}},
+        ])
+        f = self._collect(home)
+        self.assertEqual(f["prompts"], 1)
+        self.assertEqual(f["tokens"]["output_tokens"], 700)
+        self.assertEqual(f["top_tools"], [{"tool": "Grep", "uses": 1, "mcp": False}])
+        self.assertEqual(f["projects"], [{"project": "x", "sessions": 1}])
+        dry = collect_claude.dry_run(self.cfg(), home)
+        self.assertEqual(dry["transcript_files"], 2)
+
+    def test_a_reply_keeps_its_largest_usage(self):
+        home = self.tmp / "usage"
+        line = lambda uuid, out: {"type": "assistant", "sessionId": "u1", "uuid": uuid, "cwd": "C:/work/x",  # noqa
+                                  "timestamp": "2026-04-01T10:00:00Z", "requestId": "r1",
+                                  "message": {"id": "msg_1", "model": "claude-opus-5-5",
+                                              "usage": {"input_tokens": 10, "output_tokens": out},
+                                              "content": [{"type": "text", "text": "x"}]}}
+        self._write(home, "C--work-x/u1.jsonl", [line("a", 3), line("b", 900), line("c", 900)])
+        f = self._collect(home)
+        self.assertEqual((f["tokens"]["output_tokens"], f["tokens"]["input_tokens"], f["assistant_turns"]),
+                         (900, 10, 1))
+
+    def test_plugins_file_that_is_not_utf8(self):
+        home = self.tmp / "bad-plugins"
+        (home / "plugins").mkdir(parents=True)
+        (home / "plugins" / "installed_plugins.json").write_bytes(b'{"plugins": {"\xff\xfe": 1}}')
+        self.assertEqual(collect_claude.config_inventory(home)["plugins"], [])
+
     def test_tools_group_mcp_by_server(self):
         self.assertEqual([(t["tool"], t["uses"], t["mcp"]) for t in self.facts()["top_tools"]], [
             ("Bash", 6, False), ("Edit", 4, False), ("Read", 3, False), ("github (MCP)", 3, True),
@@ -655,6 +769,9 @@ class TestClaudeCollector(FixtureCase):
         self.assertEqual(F["model"]("some-other-model"), "some-other-model")
         self.assertEqual([F["duration"](m) for m in (45, 60, 65, 1500)], ["45 min", "1 h", "1 h 5 min", "25 h"])
         self.assertEqual([F["decimal1"](v) for v in (2.1, 3.0, 12.25)], ["2.1", "3", "12.2"])
+        # a little is never 0% and nearly all is never 100%
+        self.assertEqual([F["pct"](v) for v in (0, 1 / 300, 0.005, 0.0051, 0.5, 0.994, 299 / 300, 1)],
+                         ["0%", "under 1%", "under 1%", "1%", "50%", "99%", "over 99%", "100%"])
 
     def test_metadata_only_no_content_leaks(self):
         text = json.dumps(self.facts(privacy={"preset": "open"}))
@@ -704,6 +821,23 @@ class TestConfig(unittest.TestCase):
                     {"outputs": {"cards": ["nope"]}}, {"privacy": {"redact_patterns": ["("]}}):
             with self.assertRaises(config.ConfigError):
                 config.load(None, overrides=bad, user_config=None)
+
+    def test_a_string_where_a_list_belongs_is_an_error_not_74_skips(self):
+        for bad in ({"identity": {"emails": "me@example.com"}}, {"repos": {"include": "~/code/x"}},
+                    {"repos": {"exclude": [3]}}, {"privacy": {"redact_patterns": "secret"}},
+                    {"privacy": {"claude_projects": {"include": "*"}}}):
+            with self.assertRaises(config.ConfigError) as cm:
+                config.load(None, overrides=bad, user_config=None)
+            self.assertIn("must be a list", str(cm.exception))
+        with self.assertRaises(config.ConfigError) as cm:
+            config.load(None, overrides={"identity": {"emails": "me@example.com"}}, user_config=None)
+        self.assertIn('emails = ["me@example.com"]', str(cm.exception))
+
+    def test_a_settings_file_with_a_byte_order_mark_loads(self):
+        p = Path(tempfile.mkdtemp(prefix="wrapped-bom-")) / "wrapped.toml"
+        self.addCleanup(shutil.rmtree, p.parent, True)
+        p.write_text('[brand]\ntheme = "foil"\n', encoding="utf-8-sig")
+        self.assertEqual(config.load(p, user_config=None)["brand"]["theme"], "foil")
 
     def test_example_config_is_valid(self):
         c = config.load(ROOT / "skills" / "wrapped" / "config.example.toml", user_config=None)

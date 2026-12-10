@@ -173,8 +173,53 @@ def local_time(iso: str, tz) -> dt.datetime:
 
 def common_dir(repo: Path) -> str:
     """The repository's shared git folder: the same for a checkout and every linked worktree of it."""
-    out = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-    return os.path.normcase(os.path.realpath(out))
+    # no --path-format=absolute: git before 2.31 doesn't know it and prints it back instead of failing. The answer
+    # may be relative to the repo ("." or ".git"), so it is resolved against it.
+    out = git(repo, "rev-parse", "--git-common-dir").strip()
+    return os.path.normcase(os.path.realpath(Path(repo) / out))
+
+
+def _patch_ids(repo: Path, *args: str) -> set[str]:
+    """`git patch-id --stable` of a diff or a log -p, as a set. Bytes in, bytes out: a diff need not be UTF-8."""
+    base = ["git", "-c", "core.quotePath=false", "-C", str(repo)]
+    try:
+        diff = subprocess.run([*base, *args], capture_output=True, timeout=GIT_TIMEOUT)
+        if diff.returncode != 0 or not diff.stdout.strip():
+            return set()
+        r = subprocess.run([*base, "patch-id", "--stable"], input=diff.stdout, capture_output=True,
+                           timeout=GIT_TIMEOUT)
+    except FileNotFoundError:
+        raise GitNotFound("git was not found") from None
+    except subprocess.TimeoutExpired:
+        raise GitError("git took too long") from None
+    return {ln.split()[0] for ln in r.stdout.decode("ascii", "replace").splitlines() if ln.split()}
+
+
+def squash_merged(repo: Path, in_window=lambda iso: True) -> set[str]:
+    """Commits that live only on a branch whose whole change is already on the main branch as one commit: a squash
+    merge (or a rebase squashed into one) with the old branch, local or remote, still around. Those commits are
+    the same work as the squash commit, so they are not counted again. Read-only: diff, log and patch-id.
+    A branch with no commit in the window is not checked: it changes no count, and an old one would be slow."""
+    main = main_branch(repo)
+    refs = [r for r in git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes",
+                           check=False).split() if r and not r.endswith("/HEAD")]
+    on_main: dict[str, set[str]] = {}       # merge base -> patch ids of main's commits since it
+    drop: set[str] = set()
+    for ref in refs:
+        rows = [ln.split() for ln in git(repo, "log", "--no-merges", "--format=%H %aI", f"{main}..{ref}",
+                                         check=False).splitlines() if ln.strip()]
+        only = [r[0] for r in rows if len(r) == 2]
+        if not any(in_window(r[1]) for r in rows if len(r) == 2):
+            continue                        # merged the ordinary way, main itself, or nothing in the window
+        base = git(repo, "merge-base", main, ref, check=False).strip()
+        if not base:
+            continue
+        if base not in on_main:
+            on_main[base] = _patch_ids(repo, "log", "-p", "--no-merges", "--no-ext-diff", "--no-color",
+                                       f"{base}..{main}")
+        if on_main[base] and _patch_ids(repo, "diff", "--no-ext-diff", "--no-color", base, ref) & on_main[base]:
+            drop.update(only)
+    return drop
 
 
 def history_refs(repo: Path) -> list[str]:
@@ -320,9 +365,11 @@ def collect(cfg: dict) -> dict:
         return display_person(name, priv["teammates"], teammate_index)
 
     seen: set[str] = set()          # across the whole run: a commit counts under the first repo listed that has it
+    seen_work: set[tuple] = set()   # (author email, author date, subject): copies of one commit with new hashes
 
-    def read_repo(path: Path, index: int) -> tuple[dict, list[dict], set[str]]:
-        """One repo's facts, its commits by the person, and the hashes it read. Changes nothing outside.
+    def read_repo(path: Path, index: int) -> tuple[dict, list[dict], set[str], set[tuple]]:
+        """One repo's facts, its commits by the person, the hashes it read and the (email, date, subject) keys it
+        counted. Changes nothing outside.
 
         Each of the person's commits keeps its hash and the repo's index in memory, for moments() only; neither
         is written to the facts."""
@@ -330,10 +377,20 @@ def collect(cfg: dict) -> dict:
         coauthors = collections.Counter()
         claude_authored = 0
         hashes: set[str] = set()
+        work: set[tuple] = set()
+        try:
+            squashed = squash_merged(path, lambda iso: start <= local_time(iso, tz).date() <= end)
+        except GitError:               # too slow or unreadable: count every commit rather than skip the repo
+            squashed = set()
         for c in read_log(path):
             if c["hash"] in seen or c["hash"] in hashes:
                 continue
             hashes.add(c["hash"])
+            # a rebase-merged or cherry-picked copy keeps its author, time and subject: the same work once
+            key = (c["email"].strip().lower(), c["date"], c["subject"])
+            if c["hash"] in squashed or key in seen_work or key in work:
+                continue
+            work.add(key)
             t = local_time(c["date"], tz)
             if not (start <= t.date() <= end):
                 continue
@@ -371,7 +428,7 @@ def collect(cfg: dict) -> dict:
             repo_fact["docs"] = doc_counts(docs) if alias else docs
         if priv["loose_ends"]:
             repo_fact["loose_ends"] = loose_ends(path, excl_paths)
-        return repo_fact, mine, hashes
+        return repo_fact, mine, hashes, work
 
     repos_out, skipped = [], []
     all_mine: list[dict] = []
@@ -389,13 +446,14 @@ def collect(cfg: dict) -> dict:
             shared = common_dir(path)
             if shared in seen_dirs:
                 skip(path, "same repository as one listed earlier"); continue
-            repo_fact, mine, hashes = read_repo(path, len(repos_out))
+            repo_fact, mine, hashes, work = read_repo(path, len(repos_out))
         except GitError as exc:        # one unreadable repo is noted and left out; the rest still count
             skip(path, str(exc)); continue
         except OSError:
             skip(path, "could not read it"); continue
         seen_dirs.add(shared)
         seen |= hashes
+        seen_work |= work
         label = alias_label(len(repos_out)) if alias else path.name
         repos_out.append({"label": label, **repo_fact})
         all_mine.extend(mine)

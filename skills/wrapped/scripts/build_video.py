@@ -256,7 +256,7 @@ def main(argv=None) -> int:
     try:
         page = page_path.read_text(encoding="utf-8")
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8"))
+        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8-sig"))
                    if (out / "answers.json").is_file() else {})
     except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
         print(f"video:    could not read the page, facts.json or answers.json in {out.as_posix()}: {exc}")
