@@ -90,7 +90,7 @@ FACTS: dict[str, tuple[str, tuple[str, str], str]] = {
     "longest_session": ("uncommon", ("minutes", "duration"), "Your longest Claude sitting."),
     "longest_session.film": ("uncommon", ("minutes", "duration"),
                              "Your longest Claude sitting. Longer than {film:text} ({film_minutes:duration})."),
-    "versions": ("common", ("count", "int"), "versions of Claude Code this year. You update on release day."),
+    "versions": ("common", ("count", "int"), "versions of Claude Code. You update on release day."),
     "minute_mode": ("rare", ("minute", "int"),
                     "minutes past the hour: your favourite time to commit. Squeezing it in before meetings."),
     "clock_complete": ("rare", ("hours", "int"), "of {total:int} hours of the day you've committed in."),

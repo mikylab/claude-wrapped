@@ -48,7 +48,7 @@ AREA_RULES: list[tuple[str, list[str]]] = [
 
 
 # The day in four parts for the "clock" card: key, label, first hour, hour it ends (not included).
-DAY_PARTS = [("early", "Early bird", 5, 9), ("day", "Nine-to-fiver", 9, 17),
+DAY_PARTS = [("early", "Early bird", 5, 9), ("day", "Nine-to-five", 9, 17),
              ("evening", "Evening shift", 17, 21), ("night", "Night owl", 21, 5)]
 
 
@@ -302,12 +302,21 @@ def doc_counts(docs: dict) -> dict:
     return {k: (len(v) if isinstance(v, list) else 1) for k, v in sorted(docs.items())}
 
 
+def _plain_file_in(repo: Path, f: Path) -> bool:
+    """A regular file inside the repo. A symlink is never followed: README.md -> ../.env would get past the
+    name check, since only the link's own name is checked."""
+    try:
+        return f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(repo.resolve())
+    except OSError:
+        return False
+
+
 def doc_summaries(repo: Path, exclude_paths: list[str], redact, max_lines: int = 12) -> dict:
-    """First heading + first paragraph of standard docs; ADR titles. Never opens hard-limit files."""
+    """First heading + first paragraph of standard docs; ADR titles. Never opens hard-limit files or symlinks."""
     out: dict = {}
     for name in DOC_FILES:
         f = repo / name
-        if f.is_file() and not path_excluded(name, exclude_paths):
+        if _plain_file_in(repo, f) and not path_excluded(name, exclude_paths):
             text = f.read_text(encoding="utf-8", errors="replace").splitlines()
             key = name.split(".")[0].lower()
             if key == "changelog":
@@ -328,7 +337,7 @@ def doc_summaries(repo: Path, exclude_paths: list[str], redact, max_lines: int =
         if dd.is_dir():
             for f in sorted(dd.glob("*.md")):
                 rel = f.relative_to(repo).as_posix()
-                if path_excluded(rel, exclude_paths):
+                if path_excluded(rel, exclude_paths) or not _plain_file_in(repo, f):
                     continue
                 first = next((ln.lstrip("# ").strip() for ln in
                               f.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()), f.stem)

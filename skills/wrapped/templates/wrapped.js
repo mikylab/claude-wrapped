@@ -60,6 +60,9 @@
   next.addEventListener("click", () => go(target + 1));
   bars.forEach((b, i) => b.addEventListener("click", () => go(i)));
   cards.forEach((c, i) => c.addEventListener("click", (e) => {
+    // a drag that selected some text is not a tap: leave the selection be
+    const sel = window.getSelection ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && c.contains(sel.anchorNode)) return;
     if (i !== target) return go(i);
     const r = c.getBoundingClientRect();
     go(target + (e.clientX - r.left < r.width / 3 ? -1 : 1));
@@ -70,7 +73,9 @@
     // arrows still move the deck, so clicking Next and then using the keyboard goes on working
     const own = e.target.closest ? e.target.closest("button, a, input, textarea, select") : null;
     if (own && (e.key === " " || !own.matches("button, a"))) return;
-    const step = { ArrowRight: 1, " ": 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+    // Shift+Space steps back, as it scrolls back on any page
+    const step = e.key === " " && e.shiftKey ? -1
+      : { ArrowRight: 1, " ": 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key];
     if (step) { e.preventDefault(); if (!e.repeat) go(target + step); }
     if (e.key === "Home") { e.preventDefault(); go(0); }
     if (e.key === "End") { e.preventDefault(); go(cards.length - 1); }
@@ -126,6 +131,8 @@
   fitAll();
   addEventListener("resize", () => { fitAll(); go(target, true); });
 
-  // wrapped.html#5 opens on card 5 (handy for sharing one card)
-  go(clamp((parseInt(location.hash.slice(1), 10) || 1) - 1), true);
+  // wrapped.html#5 opens on card 5 (handy for sharing one card), and changing the #number later moves there too
+  const fromHash = () => clamp((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  go(fromHash(), true);
+  addEventListener("hashchange", () => go(fromHash()));
 })();

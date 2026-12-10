@@ -114,8 +114,14 @@ class WrappedCase(unittest.TestCase):
         self.assertTrue(verify.verify(page, old, answers)["ok"])
 
     def test_year_tag_non_calendar_window(self):
-        page, *_ = self.make(window={"start": "2025-07-01", "end": "2026-06-30", "timezone": "UTC"})
+        page, _, facts, answers = self.make(window={"start": "2025-07-01", "end": "2026-06-30", "timezone": "UTC"})
         self.assertIn("2025–26", self.card(page, "intro"))
+        # not "this year" for a window that isn't one
+        self.assertNotIn("this year", self.card(page, "total"))
+        self.assertIn("from Jul 1 to Jun 30.", self.card(page, "total"))
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
+        page, *_ = self.make()
+        self.assertIn("this year.", self.card(page, "total"))
 
     def test_graph_is_the_same_size_whatever_the_window_length(self):
         # the viewBox (so the rendered height and the label's size) must not follow the number of weeks

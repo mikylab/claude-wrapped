@@ -216,6 +216,35 @@ class TestGitCollector(FixtureCase):
         self.assertNotIn("alex@example.com", text)
         self.assertIn("[redacted]", text)
 
+    def test_redaction_covers_newer_token_shapes(self):
+        redact = config.redactor(self.cfg())
+        # built from pieces so no secret scanner mistakes the test for a leak; AKIA...EXAMPLE is AWS's own sample
+        samples = ["github" + "_pat_" + "11ABCDEFG0" * 3, "xox" + "e-" + "1234567890-abcdef", "AKIAIOSFODNN7EXAMPLE",
+                   "gl" + "pat-" + "abcdefghij1234567890"]
+        for s in samples:
+            self.assertEqual(redact(f"fix {s} leak"), "fix [redacted] leak", s)
+
+    def test_docs_summaries_never_follow_a_symlink(self):
+        repo = self.tmp / "linked-readme"
+        make_fixtures._init(repo)
+        make_fixtures._commit(repo, ("Me", "me@example.com"), "2026-03-01T10:00:00+00:00", "base", {"a.py": "a\n"})
+        outside = self.tmp / "outside-secret.txt"
+        outside.write_text("# Outside\n\nSECRET_OUTSIDE_TEXT here.\n", encoding="utf-8")
+        try:
+            (repo / "README.md").symlink_to(outside)
+        except OSError:
+            self.skipTest("no symlink rights here")
+        self.assertNotIn("readme", collect_git.doc_summaries(repo, [], lambda s: s))
+
+    def test_alias_counts_claude_project_patterns_instead_of_copying_them(self):
+        import merge_facts
+        over = {"repo_names": "alias", "claude_projects": {"include": ["*"], "exclude": ["*acme-client*"]}}
+        manifest = merge_facts.manifest_settings(self.cfg(privacy=over))
+        self.assertNotIn("acme-client", json.dumps(manifest))
+        self.assertEqual(manifest["claude_projects"], {"include_patterns": 1, "exclude_patterns": 1})
+        real = merge_facts.manifest_settings(self.cfg(privacy={**over, "repo_names": "real"}))
+        self.assertIn("*acme-client*", json.dumps(real))
+
     def test_loose_ends_ignore_env_and_excluded_paths(self):
         le = self.repo(self.git_facts(), "transit-pipeline")["loose_ends"]
         self.assertEqual(le["unmerged_branches"], 1)
@@ -250,7 +279,7 @@ class TestGitCollector(FixtureCase):
         c = self.git_facts()["totals"]["clock"]
         self.assertEqual([p["key"] for p in c["parts"]], ["early", "day", "evening", "night"])
         self.assertEqual([(p["start"], p["end"]) for p in c["parts"]], [(5, 9), (9, 17), (17, 21), (21, 5)])
-        self.assertEqual(c["parts"][c["top"]]["label"], "Nine-to-fiver")
+        self.assertEqual(c["parts"][c["top"]]["label"], "Nine-to-five")    # the persona card's word too
         self.assertEqual(c["parts"][1]["commits"], 25)            # all but the 00:01 commit
         self.assertEqual(c["parts"][1]["share"], round(25 / 26, 4))
         self.assertEqual(c["top_weekday"], {"day": "Wednesday", "commits": 7})

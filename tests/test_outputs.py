@@ -287,6 +287,24 @@ class TestLockedOutputs(OutputCase):
         self.assertEqual(text.strip(), "cards:    close 01-intro.png and rerun (it is open in another program, "
                                        "so it can't be replaced)")
 
+    def test_unknown_card_or_unwritable_folder_is_one_line(self):
+        import export_cards
+        out = self.copy_out("cards-unknown")
+        with mock.patch.object(export_cards.browsermod, "find_browser", return_value="chrome"):
+            code, text = self.run_quiet(export_cards.main, ["--out-dir", str(out), "--cards", "intro,nope"])
+            self.assertEqual(code, 1)
+            self.assertIn("cards:    not on this page: nope. The cards on it are: intro", text)
+            with mock.patch.object(export_cards, "export", side_effect=PermissionError(13, "Access is denied")):
+                code, text = self.run_quiet(export_cards.main, ["--out-dir", str(out)])
+        self.assertEqual(code, 1)
+        self.assertNotIn("Traceback", text)
+        self.assertTrue(text.startswith("cards:    "), text)
+
+    def test_video_install_help_uses_this_pythons_pip(self):
+        import build_video
+        lines = build_video.install_help(playwright=False, ffmpeg=True)
+        self.assertTrue(any("-m pip install playwright" in ln and "python" in ln.lower() for ln in lines), lines)
+
     def test_video_open_elsewhere(self):
         import build_video
         from unittest import mock
@@ -439,6 +457,20 @@ class TestCardImages(OutputCase):
         with contextlib.redirect_stdout(buf):
             self.assertEqual(run.main(args), 2)
         self.assertIn("answers.json is not valid JSON", buf.getvalue())
+
+    def test_deck_shift_space_hash_and_text_selection(self):
+        script = self.page.split("<script>")[-1]
+        self.assertIn('e.key === " " && e.shiftKey ? -1', script)          # Shift+Space goes back
+        self.assertIn('addEventListener("hashchange"', script)             # #5 typed later still moves
+        self.assertIn("sel.isCollapsed", script)                            # a drag-select is not a tap
+
+    def test_small_faded_text_keeps_contrast_and_targets_are_24px(self):
+        import re
+        css = (ROOT / "skills" / "wrapped" / "templates" / "wrapped.css").read_text(encoding="utf-8")
+        for sel in (".tops .n", ".wgraph .m", ".tier", ".rank-no", ".track-n"):
+            rule = re.search(r"(?m)^" + re.escape(sel) + r"\s*\{([^}]*)\}", css).group(1)
+            self.assertGreaterEqual(float(re.search(r"opacity:\s*([\d.]+)", rule).group(1)), 0.72, sel)
+        self.assertRegex(re.search(r"\.progress button\s*\{([^}]*)\}", css).group(1), r"height:\s*24px")
 
     def test_deck_script_keys_motion_and_empty_deck(self):
         script = self.page.split("<script>")[-1]

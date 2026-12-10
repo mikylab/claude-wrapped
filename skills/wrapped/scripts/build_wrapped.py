@@ -306,9 +306,13 @@ def card_total(K: Claims):
         return None, "no commits by you in the window"
     n = K.show("git.totals.commits")
     raw = K.get("git.totals.commits")
+    s, t = dt.date.fromisoformat(K.get("window.start")), dt.date.fromisoformat(K.get("window.end"))
+    # "this year" only for a calendar year; another window says which one
+    when = ("this year" if (s.month, s.day, t.month, t.day) == (1, 1, 12, 31) and s.year == t.year
+            else f'from {K.show("window.start", "date_short")} to {K.show("window.end", "date_short")}')
     return f'''<p class="say">You made</p>
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
-<p class="say">{plural(raw, "commit")} this year.</p>
+<p class="say">{plural(raw, "commit")} {when}.</p>
 {year_matrix(K)}
 <p class="fine" style="margin-top:4cqw">One column per month, one block per day. Your commits only, across
 {K.show("git.repo_count")} {plural(K.get("git.repo_count"), "repo")} on {K.show("git.totals.active_days")}

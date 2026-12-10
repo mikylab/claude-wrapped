@@ -355,7 +355,7 @@ def dry_run(cfg: dict, home: Path) -> dict:
         "project_folders": len(folders),
         "transcript_files": (len(list(proj_root.glob("*/*.jsonl")))
                              + len(list(proj_root.glob("*/*/subagents/*.jsonl")))) if proj_root.is_dir() else 0,
-        "fields_read": ["timestamp", "sessionId", "cwd (matched to your repos; only a repo name is kept)",
+        "fields_read": ["timestamp", "sessionId", "cwd (matched to your repos; only a repo or folder name is kept)",
                         "version", "type",
                         "uuid, requestId, message.id (to count each reply once)",
                         "message.model", "message.usage token counts", "tool_use block names and ids",

@@ -30,7 +30,9 @@ DEFAULT_REDACT_PATTERNS = [
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",          # email addresses
     r"\b\d{9}\b",                              # 9-digit IDs (student/employee style)
     r"\b\d{3}-\d{2}-\d{4}\b",                  # SSN-shaped
-    r"\b(?:sk|pk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}\b",  # token-shaped strings
+    r"\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|xox[abpse]|glpat)[-_][A-Za-z0-9_-]{10,}\b",  # token-shaped strings
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",       # GitHub fine-grained tokens
+    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",          # AWS access key IDs
 ]
 
 DEFAULTS: dict = {

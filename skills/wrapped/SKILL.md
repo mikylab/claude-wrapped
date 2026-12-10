@@ -43,7 +43,8 @@ Review (HTML and PDF) and a short video. Every number must come from `facts.json
 Only stop to ask when detection reports `problems`, or when the person's own rules forbid you from running a step.
 Changing settings is what `/wrapped configure` is for.
 
-Scripts live in `${CLAUDE_SKILL_DIR}/scripts`. Run them with `python3` (or `python` on Windows). The core needs
+Scripts live in `${CLAUDE_SKILL_DIR}/scripts`. Run them with `python3`, but **on Windows use `python`**: there
+`python3` is often a Microsoft Store placeholder that opens the Store instead of running anything. The core needs
 Python 3.11+ and git, nothing else; card images and the PDF use a Chrome, Edge or Chromium already installed, and
 only the video needs more (Playwright and ffmpeg, step 6). Every setting is documented in
 `${CLAUDE_SKILL_DIR}/config.example.toml`.
@@ -212,7 +213,7 @@ fits `video.seconds` exactly it uses the nearest length that does and says so. I
 give it as a clickable Markdown link, e.g. `[Watch your Wrapped](file:///…/wrapped.mp4)`. It also opens the video
 unless `outputs.open = false` (`--no-open` skips that once). It needs Playwright and ffmpeg, which nothing
 else does. If either is missing the script prints the install steps: pass those on, and don't treat it as a
-failure of the rest. They are `pip install playwright` (plus `python -m playwright install chromium` only when
+failure of the rest. They are `python3 -m pip install playwright` (`python` on Windows; plus `python -m playwright install chromium` only when
 there is no Chrome or Edge), and ffmpeg via `winget install Gyan.FFmpeg` (Windows), `brew install ffmpeg` (macOS)
 or `sudo apt install ffmpeg` (Linux, or the system's package manager). `WRAPPED_FFMPEG` can point at a specific
 ffmpeg.
