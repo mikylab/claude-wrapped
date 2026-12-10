@@ -41,6 +41,25 @@ def problem(exc: Exception, target: Path) -> str | None:
     return None
 
 
+HISTORY_SLACK_DAYS = 31   # a first session within a month of the window's start is just when you started
+
+
+def history_note(claude: dict | None, window: dict) -> str | None:
+    """One line when the Claude Code history on disk starts well after the window: Claude Code deletes session
+    files older than cleanupPeriodDays (30 by default), so the Claude cards cover only what is left."""
+    import datetime as dt
+    try:
+        first = dt.date.fromisoformat((claude or {})["first_day"])
+        start = dt.date.fromisoformat(window["start"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if (first - start).days <= HISTORY_SLACK_DAYS:
+        return None
+    return (f"your Claude Code history starts {first:%b} {first.day}, not {start:%b} {start.day}: Claude Code "
+            f"deletes sessions after cleanupPeriodDays (30 days by default), so the Claude cards cover only what "
+            f"is left. For a full year next time, add \"cleanupPeriodDays\": 400 to ~/.claude/settings.json")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out-dir", default="")
@@ -71,6 +90,9 @@ def main(argv=None) -> int:
     (out / "facts.json").write_text(json.dumps(facts, indent=2), encoding="utf-8")
     print(f"facts:    {git['totals']['commits']} commits by you in {git['repo_count']} of {len(git['repos'])} repos"
           + (f", {claude.get('sessions', 0)} Claude Code sessions" if claude else ", Claude usage off"))
+    note = history_note(claude, git.get("window") or {})
+    if note:
+        print(f"claude:   {note}")
     if facts.get("persona"):
         print(f"persona:  {persona.summary_line(facts['persona'])}")
     if facts.get("nerd"):

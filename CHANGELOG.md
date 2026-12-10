@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The README opens on a GIF of the sample cards.
+- **Claude Code keeps 30 days of history by default** (`cleanupPeriodDays`), so the Claude cards can cover less
+  than the year. The README says so up front, and `run.py` prints a `claude:` line when your Claude history starts
+  more than a month after the window, with the setting that keeps a full year next time. `facts.json` gains
+  `claude.first_day`.
+
 ## 0.5.0
 
 - **Privacy.** Repo summaries never follow a symlinked README or decision record (a link to `.env` got past the

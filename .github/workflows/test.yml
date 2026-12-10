@@ -26,4 +26,4 @@ jobs:
       - run: claude plugin validate . --strict
       - name: Every file under 5 MiB, non-image files under 256 KiB
         run: |
-          git ls-files -z | xargs -0 -I{} sh -c 'f="{}"; s=$(wc -c < "$f"); case "$f" in *.png|*.jpg|*.jpeg) lim=5242880;; *) lim=262144;; esac; if [ "$s" -gt "$lim" ]; then echo "too big: $f ($s bytes)"; exit 1; fi'
+          git ls-files -z | xargs -0 -I{} sh -c 'f="{}"; s=$(wc -c < "$f"); case "$f" in *.png|*.jpg|*.jpeg|*.gif) lim=5242880;; *) lim=262144;; esac; if [ "$s" -gt "$lim" ]; then echo "too big: $f ($s bytes)"; exit 1; fi'

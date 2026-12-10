@@ -442,6 +442,18 @@ class TestCardImages(OutputCase):
         lines = [ln for ln in buf.getvalue().splitlines() if ln.startswith("nerd:")]
         self.assertEqual(lines, [f'nerd:     {facts["nerd"][0]["id"]} ({len(facts["nerd"])} facts fired)'])
 
+    def test_history_note_when_claude_history_starts_late(self):
+        import run
+        window = {"start": "2026-01-01", "end": "2026-12-31"}
+        note = run.history_note({"first_day": "2026-11-10"}, window)
+        self.assertIn("starts Nov 10, not Jan 1", note)
+        self.assertIn('"cleanupPeriodDays": 400', note)
+        self.assertIsNone(run.history_note({"first_day": "2026-01-20"}, window))   # just when they started
+        self.assertIsNone(run.history_note({"sessions": 0}, window))
+        self.assertIsNone(run.history_note(None, window))
+        facts = collect_claude.collect(self.cfg, self.fx["claude_home"])
+        self.assertEqual(facts["first_day"], "2026-03-03")
+
     def test_run_answers_with_a_byte_order_mark_or_a_typo(self):
         import run
         out = self.tmp / "run answers"
