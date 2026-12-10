@@ -98,7 +98,7 @@ body {
 .ranks { list-style: none; display: flex; flex-direction: column; gap: 4.5cqw; margin-top: 8cqw !important;
   flex: 1; max-height: 112cqw; justify-content: space-between; }
 .ranks li { display: grid; grid-template-columns: 9cqw 1fr auto; align-items: baseline; column-gap: 2cqw; }
-.rank-no { font-size: 4.2cqw; font-weight: 700; opacity: .7; font-variant-numeric: tabular-nums; }
+.rank-no { font-size: 4.2cqw; font-weight: 700; opacity: .72; font-variant-numeric: tabular-nums; }
 .rank-name { font-size: 10.5cqw; overflow-wrap: anywhere; text-transform: uppercase; }
 .ranks li:first-child .rank-name { font-size: 15cqw; color: var(--pop); }
 .rank-count { font-size: 4.6cqw; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -166,7 +166,7 @@ body {
 .tracks { list-style: none; margin-top: 6cqw !important; display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
 .tracks.also li { grid-template-columns: 1fr auto; }
 .tracks li { display: grid; grid-template-columns: 7cqw 1fr auto; align-items: baseline; column-gap: 2cqw; font-size: 4.6cqw; font-weight: 650; border-bottom: .35cqw solid color-mix(in srgb, currentColor 22%, transparent); padding-bottom: 1.1cqw; }
-.track-n { font-size: 4.6cqw; opacity: .7; font-variant-numeric: tabular-nums; }
+.track-n { font-size: 4.6cqw; opacity: .72; font-variant-numeric: tabular-nums; }
 .tracks .peak { color: var(--pop); }
 .track-len { font-variant-numeric: tabular-nums; }
 
@@ -258,7 +258,7 @@ body {
 .wgraph rect { fill: var(--muted); }
 .wgraph rect.peak { fill: var(--highlight); }
 .wgraph text { fill: var(--text); font-family: var(--font-body); font-weight: 600; font-size: 8px; }
-.wgraph .m { opacity: .6; }
+.wgraph .m { opacity: .72; }   /* .72 is the least that keeps small text at 4.5:1 on every palette */
 .wgraph .lbl { font-weight: 750; font-size: 9px; }
 .wcap { font-size: 3.4cqw; opacity: .8; margin-top: 1cqw !important; }
 .kstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4cqw; }
@@ -272,7 +272,7 @@ body {
 .tops h3 { margin: 0 0 .8cqw; font-size: 3.5cqw; font-weight: 650; opacity: .72; }
 .tops ol { list-style: none; margin: 0; padding: 0; }
 .tops li { display: flex; line-height: 1.45; font-weight: 650; white-space: nowrap; min-width: 0; }
-.tops .n { flex: none; width: 1.3em; opacity: .5; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tops .n { flex: none; width: 1.3em; opacity: .72; font-weight: 500; font-variant-numeric: tabular-nums; }
 .tops .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cover-fact { border-top: .3cqw dashed color-mix(in srgb, var(--text) 30%, transparent); padding-top: 3cqw; }
 .fact { display: flex; align-items: baseline; gap: 3cqw; }
@@ -293,12 +293,12 @@ body {
 .facts .fact-line { font-size: 3.8cqw; }
 .fact-head { display: flex; flex-direction: column; align-items: flex-start; gap: 1.4cqw; min-width: 0; }
 .tier { font-style: normal; font-family: var(--font-code); font-size: 2.8cqw; text-transform: uppercase;
-  letter-spacing: .05em; opacity: .65; }
+  letter-spacing: .05em; opacity: .72; }
 
 /* ---------- chrome: progress + buttons ---------- */
 .progress {
   position: fixed;
-  top: calc((100dvh - 3rem - var(--w) / 0.5625) / 2 + .7rem);
+  top: calc((100dvh - 3rem - var(--w) / 0.5625) / 2 + .7rem - 4px);   /* the taller tap target, same bar spot */
   left: 50%;
   translate: -50% 0;
   width: calc(var(--w) - 1.6rem);
@@ -307,7 +307,8 @@ body {
   z-index: 3;
 }
 .progress button {
-  flex: 1; height: 16px; padding: 6px 0; border: 0; background: none; cursor: pointer;
+  /* 24px tall (WCAG 2.5.8 target size); the visible bar stays 4px */
+  flex: 1; height: 24px; padding: 10px 0; border: 0; background: none; cursor: pointer;
 }
 .progress button::before {
   content: ""; display: block; height: 4px; border-radius: 2px;

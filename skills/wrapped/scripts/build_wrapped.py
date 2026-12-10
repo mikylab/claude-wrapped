@@ -306,9 +306,14 @@ def card_total(K: Claims):
         return None, "no commits by you in the window"
     n = K.show("git.totals.commits")
     raw = K.get("git.totals.commits")
+    s, t = dt.date.fromisoformat(K.get("window.start")), dt.date.fromisoformat(K.get("window.end"))
+    # the year by name, never "this year": in January and February the window is last year's
+    when = (f'in {K.show("window.start", "year")}' if (s.month, s.day, t.month, t.day) == (1, 1, 12, 31)
+            and s.year == t.year
+            else f'from {K.show("window.start", "date_short")} to {K.show("window.end", "date_short")}')
     return f'''<p class="say">You made</p>
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
-<p class="say">{plural(raw, "commit")} this year.</p>
+<p class="say">{plural(raw, "commit")} {when}.</p>
 {year_matrix(K)}
 <p class="fine" style="margin-top:4cqw">One column per month, one block per day. Your commits only, across
 {K.show("git.repo_count")} {plural(K.get("git.repo_count"), "repo")} on {K.show("git.totals.active_days")}
@@ -551,7 +556,9 @@ def card_quality(K: Claims):
     if not K.has("git.totals.commits_touching_tests"):
         return None, "none of your commits touched test files"
     n = K.show("git.totals.commits_touching_tests")
-    filled = round(float(K.get("git.totals.test_commit_share")) * 100)
+    share = float(K.get("git.totals.test_commit_share"))
+    # at least one block for any test commit, and one left dark unless every commit touched tests
+    filled = min(99, max(1, round(share * 100))) if 0 < share < 1 else round(share * 100)
     dots = "".join(f'<i class="{"on" if i < filled else ""}"></i>' for i in range(100))
     return f'''<p class="say">You kept the safety net up</p>
 <div class="hundred" aria-hidden="true">{dots}</div>

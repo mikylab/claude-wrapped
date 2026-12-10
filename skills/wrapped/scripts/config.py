@@ -30,7 +30,9 @@ DEFAULT_REDACT_PATTERNS = [
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",          # email addresses
     r"\b\d{9}\b",                              # 9-digit IDs (student/employee style)
     r"\b\d{3}-\d{2}-\d{4}\b",                  # SSN-shaped
-    r"\b(?:sk|pk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{10,}\b",  # token-shaped strings
+    r"\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|xox[abpse]|glpat)[-_][A-Za-z0-9_-]{10,}\b",  # token-shaped strings
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",       # GitHub fine-grained tokens
+    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b",          # AWS access key IDs
 ]
 
 DEFAULTS: dict = {
@@ -157,8 +159,8 @@ def deep_merge(base: dict, over: dict) -> dict:
 def _read_toml(path: Path) -> dict:
     if not path.is_file():
         return {}
-    with path.open("rb") as f:
-        return tomllib.load(f)
+    # utf-8-sig: Notepad and PowerShell 5.1 start a UTF-8 file with a byte order mark, which tomllib rejects
+    return tomllib.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def load(project_config: str | Path | None = None, overrides: dict | None = None,
@@ -190,6 +192,11 @@ def load(project_config: str | Path | None = None, overrides: dict | None = None
     return cfg
 
 
+# settings that must be lists of strings: a plain string would be read one character at a time
+LIST_SETTINGS = [("identity", "names"), ("identity", "emails"), ("repos", "include"), ("repos", "exclude"),
+                 ("repos", "exclude_paths"), ("privacy", "redact_patterns"), ("outputs", "cards"), ("video", "cards")]
+
+
 def validate(cfg: dict) -> None:
     if "hard_limits" in cfg and cfg["hard_limits"] != HARD_LIMITS:
         raise ConfigError("hard_limits cannot be changed in config")
@@ -197,6 +204,15 @@ def validate(cfg: dict) -> None:
         val = cfg.get(section, {}).get(key)
         if val not in allowed:
             raise ConfigError(f"{section}.{key} must be one of {sorted(allowed)}, got {val!r}")
+    for section, key in LIST_SETTINGS:
+        val = cfg[section][key] if key in cfg[section] else None
+        if not isinstance(val, list) or not all(isinstance(v, str) for v in val):
+            hint = f' (write {key} = ["{val}"])' if isinstance(val, str) else ""
+            raise ConfigError(f"{section}.{key} must be a list of text values, got {val!r}{hint}")
+    for key in ("include", "exclude"):
+        val = cfg["privacy"]["claude_projects"].get(key, [])
+        if not isinstance(val, list) or not all(isinstance(v, str) for v in val):
+            raise ConfigError(f"privacy.claude_projects.{key} must be a list of text values, got {val!r}")
     for p in cfg["privacy"]["redact_patterns"]:
         try:
             re.compile(p)

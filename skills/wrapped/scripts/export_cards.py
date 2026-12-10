@@ -81,10 +81,16 @@ def main(argv=None) -> int:
     if not found:
         print("no Chrome, Edge or Chromium found, so no card images (set outputs.browser to point at one)")
         return 1
+    wanted = [k.strip() for k in a.cards.split(",") if k.strip()]
+    on_page = card_keys(page.read_text(encoding="utf-8"))
+    unknown = [k for k in wanted if k not in on_page]
+    if unknown:
+        print(f"cards:    not on this page: {', '.join(unknown)}. The cards on it are: {', '.join(on_page)}")
+        return 1
     try:
-        made = export(page, out / "cards", found, [k for k in a.cards.split(",") if k] or None)
-    except browsermod.OutputLocked as exc:
-        print(f"cards:    {exc}")
+        made = export(page, out / "cards", found, wanted or None)
+    except OSError as exc:   # includes browser.OutputLocked: a card image open in another program
+        print(f"cards:    {(str(exc).strip().splitlines() or [type(exc).__name__])[0]}")
         return 1
     print(f"cards:    {len(made)} images in {(out / 'cards').as_posix()}")
     return 0 if made else 1

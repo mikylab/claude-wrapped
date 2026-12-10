@@ -1,7 +1,7 @@
 {
   "name": "wrapped",
   "description": "Your year of coding as a tap-through story page, a formal Year in Review PDF and a short video, built from your git commits and Claude Code usage. Works with no setup; privacy-first, metadata only.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "icon": "./assets/icon.png",
   "author": {
     "name": "Mikyla Bowen"

@@ -90,7 +90,9 @@ def discover_repos(claude_home: Path) -> list[Path]:
         if top:
             p = Path(top)
             # a linked worktree shares its main checkout's git folder: list the repository once, as the main checkout
-            shared = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=real)
+            # no --path-format=absolute (git 2.31+ only; older git echoes it back): resolve against the folder
+            shared = _git(["rev-parse", "--git-common-dir"], cwd=real)
+            shared = os.path.realpath(Path(real) / shared) if shared else None
             key = os.path.normcase(os.path.realpath(shared or str(p)))
             main = Path(shared).parent if shared and Path(shared).name == ".git" else None
             if main is not None and main.is_dir():

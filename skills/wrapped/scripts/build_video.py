@@ -13,7 +13,7 @@ at an exact time, screenshotted by Playwright and encoded by ffmpeg (H.264, yuv4
 Settings (wrapped.toml [video]): seconds (exact), cards (the highlights; cards that were skipped drop out and the
 rest share the time), music (false = silent), seed (the same seed gives the same score).
 
-Needs Playwright (pip install playwright) and ffmpeg. They are used only by this script; everything else in
+Needs Playwright (python -m pip install playwright) and ffmpeg. They are used only by this script; everything else in
 /wrapped is stdlib only. Playwright drives an installed Chrome or Edge first, then its own Chromium.
 """
 from __future__ import annotations
@@ -139,8 +139,12 @@ def install_help(playwright: bool, ffmpeg: bool) -> list[str]:
     missing = [name for name, ok in (("Playwright", playwright), ("ffmpeg", ffmpeg)) if not ok]
     lines = [f"video:    needs {' and '.join(missing)}, not installed here. Install, then run this again:"]
     if not playwright:
-        lines.append("  pip install playwright")
-        lines.append("  (no Chrome or Edge installed? also run: python -m playwright install chromium)")
+        # this Python's own pip: a bare `pip` may belong to another Python than the one running /wrapped
+        exe = f'"{sys.executable}"' if " " in sys.executable else sys.executable
+        lines.append(f"  {exe} -m pip install playwright")
+        lines.append("  (pip says externally-managed-environment? make a virtual environment first:"
+                     " python3 -m venv ~/.venvs/wrapped)")
+        lines.append(f"  (no Chrome or Edge installed? also run: {exe} -m playwright install chromium)")
     if not ffmpeg:
         lines.append({"win32": "  winget install Gyan.FFmpeg", "darwin": "  brew install ffmpeg"}.get(
             sys.platform, "  sudo apt install ffmpeg    (or your system's package manager)"))
@@ -256,7 +260,7 @@ def main(argv=None) -> int:
     try:
         page = page_path.read_text(encoding="utf-8")
         facts = json.loads((out / "facts.json").read_text(encoding="utf-8"))
-        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8"))
+        answers = (json.loads((out / "answers.json").read_text(encoding="utf-8-sig"))
                    if (out / "answers.json").is_file() else {})
     except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
         print(f"video:    could not read the page, facts.json or answers.json in {out.as_posix()}: {exc}")

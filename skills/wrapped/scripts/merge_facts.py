@@ -19,6 +19,17 @@ import persona  # noqa: E402
 SCHEMA_VERSION = 4
 
 
+def manifest_settings(cfg: dict) -> dict:
+    """The privacy settings used, for the manifest. Under repo aliases the claude_projects patterns are counted,
+    not copied: a pattern like "*acme-client*" names the project it leaves out."""
+    s = {k: v for k, v in cfg["privacy"].items() if k != "redact_patterns"}
+    if cfg["privacy"]["repo_names"] != "real":
+        cp = cfg["privacy"]["claude_projects"]
+        s["claude_projects"] = {"include_patterns": len(cp.get("include", [])),
+                                "exclude_patterns": len(cp.get("exclude", []))}
+    return s
+
+
 def merge(cfg: dict, git: dict, claude: dict | None) -> dict:
     skipped = git.get("skipped_repos", [])
     if cfg["privacy"]["repo_names"] != "real":   # reasons only, even for a facts.git.json made with other settings
@@ -34,7 +45,7 @@ def merge(cfg: dict, git: dict, claude: dict | None) -> dict:
         "nerd": nerd.choose(git, claude),
         "privacy_manifest": {
             "preset": cfg["privacy"]["preset"],
-            "settings": {k: v for k, v in cfg["privacy"].items() if k != "redact_patterns"},
+            "settings": manifest_settings(cfg),
             "custom_redact_patterns": len(cfg["privacy"]["redact_patterns"]),
             "redactions_applied": git.get("redactions", 0),
             "repos_skipped": skipped,

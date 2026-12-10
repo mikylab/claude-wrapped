@@ -77,7 +77,16 @@ def main(argv=None) -> int:
         print(f"nerd:     {facts['nerd'][0]['id']} ({len(facts['nerd'])} facts fired)")
 
     answers_file = out / "answers.json"
-    answers = json.loads(answers_file.read_text(encoding="utf-8")) if answers_file.is_file() else {}
+    try:
+        # utf-8-sig: a file saved by Notepad or PowerShell 5.1 starts with a byte order mark
+        answers = json.loads(answers_file.read_text(encoding="utf-8-sig")) if answers_file.is_file() else {}
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        print(f"problem:  {answers_file.as_posix()} is not valid JSON ({exc}). Fix it (a trailing comma is the "
+              f"usual cause) or delete it, then run again")
+        return 2
+    if not isinstance(answers, dict):
+        print(f"problem:  {answers_file.as_posix()} must be a JSON object ({{...}}), then run again")
+        return 2
     page, report = build_wrapped.build(cfg, facts, answers)
     (out / "wrapped.html").write_text(page, encoding="utf-8")
     for r in report:
