@@ -120,8 +120,10 @@ class WrappedCase(unittest.TestCase):
         self.assertNotIn("this year", self.card(page, "total"))
         self.assertIn("from Jul 1 to Jun 30.", self.card(page, "total"))
         self.assertTrue(verify.verify(page, facts, answers)["ok"])
-        page, *_ = self.make()
-        self.assertIn("this year.", self.card(page, "total"))
+        page, _, facts, answers = self.make()
+        self.assertIn("in 2026.", self.card(page, "total"))      # the year by name, never "this year"
+        self.assertNotIn("this year", page)
+        self.assertTrue(verify.verify(page, facts, answers)["ok"])
 
     def test_graph_is_the_same_size_whatever_the_window_length(self):
         # the viewBox (so the rendered height and the label's size) must not follow the number of weeks

@@ -6,9 +6,9 @@
   name check). With repo aliases on, the `claude_projects` patterns are counted in the privacy manifest, not
   copied (a pattern can name a client). Redaction also catches GitHub fine-grained tokens (`github_pat_…`), other
   GitHub, Slack (`xoxe-`, `xoxs-`) and GitLab (`glpat-`) tokens, and AWS access key IDs.
-- **Wording.** The Total commits card says "this year" only for a calendar year; another window says "from Jul 1
-  to Jun 30". The versions fact no longer says "this year". The clock card and the persona tag both say
-  "Nine-to-five".
+- **Wording.** Nothing says "this year" any more (in January and February the window is last year's): the Total
+  commits card names the year ("in 2026") or the window ("from Jul 1 to Jun 30"), and the versions and models
+  facts leave the time out. The clock card and the persona tag both say "Nine-to-five".
 - **Keyboard and touch.** Shift+Space steps back. Changing `#5` in the address bar moves to that card. Dragging
   to select text on a card no longer jumps to the next one.
 - **Accessibility.** Faded small text (rank numbers, month initials, rarity tags) reaches 4.5:1 contrast on every

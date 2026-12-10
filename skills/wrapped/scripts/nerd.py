@@ -103,7 +103,7 @@ FACTS: dict[str, tuple[str, tuple[str, str], str]] = {
                   "times the commits of your average day, on {date:date_short}. A ten-x day."),
     "repo_hopper": ("uncommon", ("repos", "int"), "repos in a single day. The most you juggled."),
     "models": ("uncommon", ("n", "int"), "Claude model all year. Loyal."),
-    "models.many": ("uncommon", ("n", "int"), "Claude models this year. You like to shop around."),
+    "models.many": ("uncommon", ("n", "int"), "Claude models. You like to shop around."),
     "last_of_year": ("rare", ("time", "clock"), "Your last commit of the year, on New Year's Eve."),
     "cowritten": ("common", ("share", "pct"), "of your commits were co-written with Claude."),
     "opus_share": ("common", ("share", "pct"), "of Claude's replies came from Opus. Big-brain mode."),

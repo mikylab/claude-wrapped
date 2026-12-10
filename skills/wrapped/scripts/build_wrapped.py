@@ -307,8 +307,9 @@ def card_total(K: Claims):
     n = K.show("git.totals.commits")
     raw = K.get("git.totals.commits")
     s, t = dt.date.fromisoformat(K.get("window.start")), dt.date.fromisoformat(K.get("window.end"))
-    # "this year" only for a calendar year; another window says which one
-    when = ("this year" if (s.month, s.day, t.month, t.day) == (1, 1, 12, 31) and s.year == t.year
+    # the year by name, never "this year": in January and February the window is last year's
+    when = (f'in {K.show("window.start", "year")}' if (s.month, s.day, t.month, t.day) == (1, 1, 12, 31)
+            and s.year == t.year
             else f'from {K.show("window.start", "date_short")} to {K.show("window.end", "date_short")}')
     return f'''<p class="say">You made</p>
 <p class="mega" style="--size:{size_for(n, 50)}">{n}</p>
